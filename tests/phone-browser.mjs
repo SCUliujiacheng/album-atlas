@@ -27,10 +27,19 @@ try {
     const {port1, port2} = new MessageChannel();
     const albums = ['DCIM/Camera/', 'Pictures/Screenshots/', 'Download/', 'Pictures/Coast/', 'Pictures/Forest/', 'Pictures/City/']
       .map((path,i) => ({path, count:i < 3 ? 2 : 1, writable:i !== 2}));
+    window.largeLibrary = () => {
+      Object.assign(albums[1], { count: 1064, review: 2 });
+      albums.push(...Array.from({length: 80}, (_,i)=>({path:'Pictures/Trip-'+i+'/', count:33, writable:true})));
+    };
     port1.onmessage = ({data}) => {
       const request = JSON.parse(data);
       const reply = {
-        authorize:{albums}, covers:{covers:photos},
+        authorize:{albums}, scan:{albums}, covers:{covers:photos},
+        prepare:request.review ? {offset:0, total:2, refs:[{path:'Pictures/Trip-74/'}],
+          loose:[{id:'1',name:'valid.jpg'},{id:'2',name:'broken.jpg'}]} : {error:'unexpected'},
+        thumb: request.id==='2' ? {error:'unreadable'} : {jpeg:photos[0]},
+        apply:{ids:['1'],moved:[],applied:1},
+        details:{items:[{state:'applied',move:false,source:'Download/photo.jpg',dest:'Pictures/Forest/photo.jpg'}]},
         history:{batches:[{id:'1788888800000',applied:4,interrupted:0,undone:0,move:false,bytes:600000,count:4}]},
         mini:{images:photos},
       }[request.action] || { error:'unexpected' };
@@ -64,6 +73,9 @@ try {
   await page.locator('#tab-backup').click();
   await page.locator('.batch .miniatures img').first().waitFor();
   await check('phone-history');
+  await page.locator('[id^=detail-]').click();
+  await page.locator('.batch-items').waitFor();
+  assert.match(await page.locator('.batch-items').textContent(), /Pictures\/Forest\/photo.jpg/);
   await page.locator('#tab-album').click();
   await page.locator('#language').click();
   await check('phone-english');
@@ -75,8 +87,34 @@ try {
   await page.locator('#tab-manual').click();
   await page.locator('#choose').waitFor();
   await check('phone-manual');
+  await page.evaluate(()=>window.largeLibrary());
+  await page.locator('#tab-album').click();
+  await page.locator('#read-library').click();
+  await page.locator('#clear-targets:enabled').waitFor();
+  assert.ok(await page.locator('#file-now').isDisabled());
+  await page.locator('#clear-targets').click();
+  await page.locator('#filter-albums').fill('trip-74');
+  assert.equal(await page.locator('.album-row:visible').count(),1);
+  await page.locator('.album-row:visible select').selectOption('target');
+  assert.ok(await page.locator('#file-now').isEnabled());
+  assert.equal(await page.locator('#filter-albums').inputValue(), 'trip-74');
+  await page.locator('#all-batches').check();
+  assert.ok(await page.locator('#all-batches').isChecked());
+  await page.locator('#file-move').click();
+  assert.equal(await page.locator('#all-batches').count(),0);
+  await page.locator('#file-copy').click();
+  assert.ok(!await page.locator('#all-batches').isChecked());
+  await check('phone-queue');
+  await page.locator('#review-photos').click();
+  await page.getByText('Unreadable', {exact:true}).waitFor();
+  assert.equal(await page.locator('.album-row select').count(),1);
+  await page.locator('.album-row select').selectOption('Pictures/Trip-74/');
+  await page.locator('#file-picked').click();
+  await page.getByText('Manually filed 1 photo.', {exact:true}).waitFor();
+  assert.equal(await page.locator('.album-row select').count(),0);
+  await check('phone-review');
   assert.deepEqual(errors, []);
-  console.log('PASS phone tabs, album roles, copy default, backup previews, zh/en and portrait/landscape layouts');
+  console.log('PASS phone tabs, roles, copy default, backup details, 86 albums, manual review and unreadable sources, zh/en portrait/landscape');
 } finally {
   await browser.close();
   server.close();

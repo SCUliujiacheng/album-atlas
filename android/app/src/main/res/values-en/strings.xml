@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">photos helper</string>
+    <string name="picker_error">Could not open the selected photos. Please try again.</string>
 </resources>

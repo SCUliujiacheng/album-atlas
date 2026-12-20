@@ -74,11 +74,19 @@ final class LibraryChannel {
                                 && has(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED))) {
                             fail("permission"); return;
                         }
-                        reply(store.scan().put("partial", !full)); return;
+                        reply(store.scan(full).put("partial", !full)); return;
                     case "covers": reply(store.covers(request.getJSONArray("paths"))); return;
-                    case "prepare": reply(store.prepare(request.getJSONObject("roles"), request.optInt("offset"))); return;
+                    case "prepare": reply(store.prepare(request.getJSONObject("roles"), request.optBoolean("review"))); return;
+                    case "next": reply(store.next()); return;
+                    case "defer": reply(store.defer(request.getJSONArray("ids"))); return;
+                    case "resetReview": reply(store.resetReview(request.getJSONObject("roles"))); return;
                     case "thumb": reply(store.thumbnail(request.getString("id"))); return;
                     case "history": reply(backups.history()); return;
+                    case "details": reply(backups.details(request.getString("id"))); return;
+                    case "releaseMissing":
+                        if (!has(readPermission())) { fail("fullAccess"); return; }
+                        reply(backups.releaseMissing(request.getString("id"))); return;
+                    case "archive": reply(backups.archive(request.getString("id"))); return;
                     case "mini": reply(backups.mini(request.getString("id"))); return;
                     case "export": reply(backups.export(request.getString("id"))); return;
                     case "clear": reply(backups.clear(request.getString("id"))); return;
@@ -96,7 +104,7 @@ final class LibraryChannel {
     private void change(JSONObject batch, boolean reverse) throws Exception {
         List<Uri> uris = store.backups.writeAccess(batch, reverse);
         if (uris.isEmpty()) {
-            reply(reverse ? store.backups.undo(batch) : store.backups.apply(batch));
+            finishChange(batch, reverse);
             return;
         }
         owner.runOnUiThread(() -> {
@@ -110,6 +118,12 @@ final class LibraryChannel {
         });
     }
 
+    private void finishChange(JSONObject batch, boolean reverse) throws Exception {
+        JSONObject result = reverse ? store.backups.undo(batch) : store.backups.apply(batch);
+        if (!reverse) store.applied(result);
+        reply(result);
+    }
+
     void resumeWrite(boolean allowed) {
         if (waiting == null || closed) return;
         JSONObject batch = waiting;
@@ -120,7 +134,7 @@ final class LibraryChannel {
                 if (!allowed) {
                     if (!reverse) store.backups.clear(batch.getString("id"));
                     fail("cancelled");
-                } else reply(reverse ? store.backups.undo(batch) : store.backups.apply(batch));
+                } else finishChange(batch, reverse);
             } catch (Exception error) { fail(error.getMessage()); }
         });
     }

@@ -29,15 +29,13 @@ public final class AtlasActivity extends Activity {
         super.onCreate(saved);
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.rgb(252, 251, 248));
-        if (Build.VERSION.SDK_INT >= 30) {
-            getWindow().setDecorFitsSystemWindows(false);
-            root.setOnApplyWindowInsetsListener((view, wi) -> {
-                Insets insets = wi.getInsets(WindowInsets.Type.systemBars()
-                        | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
-                view.setPadding(insets.left, insets.top, insets.right, insets.bottom);
-                return WindowInsets.CONSUMED;
-            });
-        }
+        getWindow().setDecorFitsSystemWindows(false);
+        root.setOnApplyWindowInsetsListener((view, wi) -> {
+            Insets insets = wi.getInsets(WindowInsets.Type.systemBars()
+                    | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+            view.setPadding(insets.left, insets.top, insets.right, insets.bottom);
+            return WindowInsets.CONSUMED;
+        });
         browser = new WebView(this);
         root.addView(browser);
         setContentView(root);
@@ -144,6 +142,9 @@ public final class AtlasActivity extends Activity {
         if (request == LibraryChannel.READ && library != null) library.resumeScan();
     }
 
+    // API 33+ uses the platform dispatcher registered in onCreate. This fallback
+    // handles the system back key for 30–32 without adding an AndroidX runtime.
+    @android.annotation.SuppressLint("GestureBackNavigation")
     @Override public void onBackPressed() { handleBack(); }
 
     private void handleBack() {

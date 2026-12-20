@@ -1,15 +1,19 @@
 # 相册罗盘 · 照片与备份说明
 
-适用于 Android 测试版 1.4.0。
+适用于 Android 测试版 1.5.0。
 
 - **读取范围**　点击「智能整理相册」才会申请照片访问权限。仅在授权范围内读取手机主存储的图片、文件名、大小、时间和相册路径。支持部分授权的系统可只选择部分照片。拒绝后仍可从「手动」使用系统选图器。
 - **用途**　使用内置模型在设备上比较缩略图，按你确认的范围复制照片，或在系统同意后移动原图。应用没有联网权限，不使用广告、账号或第三方分析服务。设备上其他相册或云同步应用仍可能按其自身设置同步新文件。
+- **待确认**　应用在本机记录待确认照片的媒体编号、大小、时间、路径和文件名，不保存该队列的缩略图或识别向量。重新识别可清除当前来源中的待确认标记。有限授权时未授权项目不会因本轮不可见而被清除。
+- **转存**　导出后可选择释放备份空间。应用会读取刚导出的 ZIP 核对内容，清理已核对的应用内备份照片，保留撤回所需的本机分配记录。导出文件请自行妥善保管。
 - **分配备份**　每次分配前，应用在自己的私有目录保存本批受影响的文件副本、来源与目标、文件摘要和操作状态。系统提供的文件可能不含 GPS 元数据。备份不包含整部手机的图库。可在「备份」导出 ZIP，成功撤回后可删除该批备份。
 - **手动草稿**　只有点击保存，才在本机的手动工作台持久保存照片和分组。可单独删除草稿。相册选择和语言偏好也存在本机。
 - **删除和卸载**　撤回会校验内容与位置，跳过遇到冲突的项目。清除应用数据或卸载会删除应用内备份、草稿、偏好及撤回记录。已写入系统相册的照片和 Download/PhotosHelper 下的导出文件仍会保留。卸载前请先撤回不想保留的更改并导出所需备份。导出的 ZIP 含照片和原路径，请妥善保存。
 - **反馈**　可通过[项目问题页](https://github.com/SCUliujiacheng/album-atlas/issues)反馈。请勿附上私人照片、完整备份或包含个人信息的日志。
 
 ## photos helper for Android
+
+The local review database stores each deferred photo’s media ID, size, timestamp, path and name. Requeue clears those flags for the selected sources. No review thumbnails or model vectors are persisted. Free space re-reads your exported ZIP to verify the backup, then removes private image copies and keeps local filing records.
 
 Photo access is requested when you start organizing. The manual workspace can use the system picker without library access. Processing and matching are local. The app requests no internet permission and contains no advertising or analytics. Other software on your phone may synchronize files according to its own settings.
 

@@ -1,28 +1,12 @@
 import { extractEmbedding } from './embedding.js';
 import { icon } from './phone-icons.js';
-import { classify } from './ml.js';
+import { fileQueue, reviewPage, scopeCounts } from './library-queue.js';
+export { matchLibrary } from './library-queue.js';
 
 export function defaultRole(album) {
   const name = album.path.replace(/\/+$/, '').split('/').pop().toLowerCase();
   if (/^(camera|screenshots?|screen shots|downloads?|相机|截屏|截图|屏幕截图|下载)$/.test(name)) return 'source';
   return album.writable ? 'target' : 'ignore';
-}
-
-export async function matchLibrary(plan, read, progress) {
-  const training = new Map(), results = [];
-  let done = 0;
-  for (const item of [...plan.refs, ...plan.loose]) {
-    progress(++done, plan.refs.length + plan.loose.length);
-    const { vector, thumb } = await read(item);
-    if (done <= plan.refs.length) {
-      if (!training.has(item.path)) training.set(item.path, { id: item.path, vectors: [] });
-      training.get(item.path).vectors.push(vector);
-    } else {
-      const result = classify(vector, [...training.values()]);
-      results.push({ ...item, thumb, target: result.albumId, suggestion: result.suggestionId });
-    }
-  }
-  return results;
 }
 
 export function mountLibrary(t) {
@@ -76,9 +60,21 @@ export function mountLibrary(t) {
   const panel = el('div');
   section.append(status, panel);
 
-  let offset = 0, more = 0, targetsForReview = [];
+  let more = 0, targetsForReview = [], reviewing = false, continuous = false;
+  let processing = false, stop = false;
+  let filter = '', duplicateNames = new Set();
+  const stopButton = el('button', '', 'small-action');
+  stopButton.id = 'stop-filing';
+  stopButton.hidden = true;
+  stopButton.onclick = () => {
+    stop = true;
+    stopButton.disabled = true;
+    stopButton.textContent = t('正在安全停止…', 'Stopping safely…');
+  };
+  status.after(stopButton);
   const albumLabel = path => {
     const name = path.split('/').slice(-2)[0];
+    if (duplicateNames.has(name.toLowerCase())) return path.slice(0, -1);
     return ({ camera: t('相机', 'Camera'), screenshots: t('截图', 'Screenshots'), download: t('下载', 'Downloads') })[name.toLowerCase()] || name;
   };
   let port, waiting, busy = false, view = '', scan, move = false, batches = [], results = [];
@@ -104,32 +100,46 @@ export function mountLibrary(t) {
   });
   const messages = {
     permission: ['需要允许访问照片才能识别相册。也可以在下方手动选图。', 'Allow photo access or use the manual picker below.'],
+    fullAccess: ['需要完整相册权限才能核对缺失的副本。未改动任何文件。', 'Full photo access is required to check missing copies. Nothing changed.'],
+    archive: ['导出的 ZIP 丢失、已修改或校验失败。应用内备份已保留，请重新导出。', 'ZIP missing or changed. The in-app backup is safe. Export again.'],
     cancelled: ['已取消，手机相册未更改。', 'Cancelled. Your albums are unchanged.'],
     stale: ['相册内容已改变，请重新读取。', 'Album contents changed. Refresh the library.'],
     tooMany: ['每次最多选择 24 个目标相册，请把其余相册设为忽略。', 'Choose at most 24 destination albums.'],
-    space: ['空间不足，未开始分配。请先腾出备份空间。', 'Free up storage for a backup. Nothing was filed.'],
+    space: ['本批备份空间不足，请先腾出空间。', 'Free up storage for this batch’s backup.'],
     scope: ['至少选择一个散图来源和一个有样片的目标相册。', 'Choose a source and at least one album with photos.'],
-    preview: ['有照片无法识别，已停止分配。请检查照片和本机模型。', 'Could not read a photo or the local model. Filing stopped.'],
+    preview: ['本机模型加载失败，请重启应用再试。已完成的批次可在备份中查看。', 'Restart the app to reload the model. Check backups for any completed batches.'],
+    unreadable: ['目标相册中有无法读取的样片。请检查相册或将它设为忽略。', 'An album example could not be read. Check the album or exclude it.'],
+    stopped: ['已停止，本批未写入。可重新扫描继续整理。', 'Stopped before filing this batch. Scan again to continue.'],
+    journal: ['有备份记录无法读取，为避免重复整理，已暂停新的分配。其他记录仍可在备份页查看。', 'A backup record is unreadable. New filing is paused. Other backups are still accessible.'],
   };
-  async function run(task) {
+  async function run(task, preserve = false) {
     if (busy) return;
     busy = true;
     status.textContent = '';
     section.setAttribute('aria-busy', 'true');
-    window.scrollTo(0, 0);
+    const previousY = preserve ? window.scrollY : 0;
+    if (!preserve) window.scrollTo(0, 0);
     render();
     try { await task(); }
     catch (error) {
-      status.textContent = t(...(messages[error.message] || [
+      const summary = error.completed;
+      const prior = summary ? t('此前已处理 ' + summary.processed + ' 张，已分配 ' + summary.applied + ' 张。', summary.processed + ' processed, ' + summary.applied + ' filed before this batch. ') : '';
+      status.textContent = prior + t(...(messages[error.message] || [
         '操作未完成。请检查权限、空间及「备份与撤回」中的本次记录。',
         'Could not finish. Check access, storage and the latest backup.',
       ]));
-      if (view === 'scope') scan = null;
+      if (view === 'scope' || view === 'result') {
+        view = 'scope';
+        scan = null;
+        results = [];
+      }
     } finally {
+      processing = false;
+      stopButton.hidden = true;
       busy = false;
       section.setAttribute('aria-busy', 'false');
       render();
-      window.scrollTo(0, 0);
+      window.scrollTo(0, status.textContent ? 0 : previousY);
     }
   }
   function button(id, text, task, style = 'small-action') {
@@ -137,17 +147,25 @@ export function mountLibrary(t) {
     b.id = id;
     b.type = 'button';
     b.disabled = busy || !port;
-    b.onclick = () => run(task);
+    b.onclick = () => run(task, id.startsWith('detail-'));
     return b;
   }
-  async function loadScope(authorize = false, next = 0) {
+  async function loadScope(authorize = false) {
     view = 'scope';
-    offset = next;
+    filter = '';
+    continuous = false;
+    reviewing = false;
+    results = [];
     scan = null;
     status.textContent = t('正在读取本机相册…', 'Reading albums…');
     render();
     scan = await request(authorize ? 'authorize' : 'scan');
+    duplicateNames = new Set();
+    const names = new Set();
     for (const a of scan.albums) {
+      const name = a.path.split('/').slice(-2)[0].toLowerCase();
+      if (names.has(name)) duplicateNames.add(name);
+      names.add(name);
       if (!['source', 'target', 'ignore'].includes(roles[a.path])) roles[a.path] = defaultRole(a);
     }
     const paths = scan.albums.filter(a => a.writable && roles[a.path] === 'target').slice(0, 24).map(a => a.path);
@@ -159,53 +177,116 @@ export function mountLibrary(t) {
     view = 'history';
     batches = (await request('history')).batches;
     for (const b of batches.slice(0, 6)) {
+      if (b.damaged || b.archived) continue;
       b.images = (await request('mini', { id: b.id })).images;
     }
   }
+  async function thumbnail(item) {
+    const { jpeg } = await request('thumb', { id: item.id });
+    return { thumb: 'data:image/jpeg;base64,' + jpeg };
+  }
   async function read(item) {
+    const { thumb } = await thumbnail(item);
+    const image = new Image();
+    image.src = thumb;
+    try { await image.decode(); } catch { throw new Error('unreadable'); }
     try {
-      const { jpeg } = await request('thumb', { id: item.id });
-      const thumb = 'data:image/jpeg;base64,' + jpeg;
-      const image = new Image();
-      image.src = thumb;
-      await image.decode();
       const { vector } = await extractEmbedding(image, { requiredModel: true });
       return { vector, thumb };
     } catch { throw new Error('preview'); }
   }
-  async function distribute() {
-    const plan = await request('prepare', { roles, offset });
+  async function openReview(next = false) {
+    status.textContent = t('正在读取待确认的照片…', 'Loading photos for review…');
+    const plan = next ? await request('next') : await request('prepare', { roles, review: true });
+    results = await reviewPage(plan, thumbnail);
     targetsForReview = [...new Set(plan.refs.map(r => r.path))];
-    results = await matchLibrary(plan, read, (n, total) => {
-      status.textContent = (n === 1 ? t('正在加载本机模型，首次使用可能需要几十秒… ', 'Starting offline model… ') : t('正在本机识别照片 ', 'Analyzing on device ')) + n + ' / ' + total;
+    more = plan.total - plan.offset - results.length;
+    reviewing = true;
+    view = 'result';
+    scan = null;
+    status.textContent = t('选定相册后再确认分配。未选择的照片会保留在待确认中。', 'Choose albums and confirm. Other photos stay in review.');
+  }
+  async function distribute(next = false) {
+    processing = true;
+    stop = false;
+    stopButton.disabled = false;
+    stopButton.hidden = false;
+    stopButton.textContent = t('停止整理', 'Stop filing');
+    render();
+    const result = await fileQueue({
+      request, read, roles, move, continuous: continuous && !move, next, stopped: () => stop,
+      progress(n, total, plan) {
+        const current = Math.max(0, n - plan.refs.length) + plan.offset;
+        status.textContent = current === 0
+          ? t('正在读取本机模型与样片 ', 'Loading model & examples ') + n + ' / ' + plan.refs.length
+          : t('正在本机识别照片 ', 'Analyzing on device ') + current + ' / ' + plan.total;
+      },
+      saving() {
+        status.textContent = t('正在备份并核对文件，已开始的写入会安全完成。', 'Backing up and verifying. Active writes will finish safely.');
+      },
     });
-    const items = results.filter(r => r.target).map(({ id, target }) => ({ id, target }));
-    let applied = 0, moved = 0;
-    if (items.length) {
-      status.textContent = t('正在备份原图并核对文件…', 'Backing up and verifying originals…');
-      const batch = await request('apply', { items, move });
-      applied = batch.applied;
-      moved = batch.moved.length;
-      for (const r of results) r.applied = batch.ids.includes(r.id);
-    }
-    const rest = plan.total - offset - results.length;
-    more = rest;
-    status.textContent = t(
-      (moved ? '移动 ' + moved + ' 张，' : '') + '复制 ' + (applied - moved) + ' 张，未分配 ' + (results.length - applied) + ' 张。' + (rest ? '本批之外还有 ' + rest + ' 张。' : ''),
-      moved + ' moved · ' + (applied - moved) + ' copied · ' + (results.length - applied) + ' left in place · ' + rest + ' outside this batch.',
-    );
+    const { applied, moved, processed, pages } = result;
+    results = result.results;
+    targetsForReview = [...new Set(result.refs.map(r => r.path))];
+    more = result.more;
+    status.textContent = (result.stopped ? t('已停止。', 'Stopped. ') : '') + t(
+      (moved ? '移动 ' + moved + ' 张，' : '') + '复制 ' + (applied - moved) + ' 张，待确认 ' + (processed - applied) + ' 张。' + (more ? '还有 ' + more + ' 张未处理。' : ''),
+      moved + ' moved · ' + (applied - moved) + ' copied · ' + (processed - applied) + ' to review · ' + more + ' remaining.',
+    ) + (pages > 1 ? t('已处理 ' + pages + ' 批。每批可单独撤回。', ' Processed ' + pages + ' batches. Undo each separately.') : '');
     view = 'result';
     scan = null;
   }
   function renderScope() {
-    if (!scan) return;
+    if (!scan || processing) return;
     const albums = scan.albums;
-    let sources = 0, targets = 0;
+    const {pending: sources, review, targets} = scopeCounts(albums, roles);
     const details = el('details');
     const summary = el('summary');
     details.append(summary);
+    const refresh = () => {
+      const y = window.scrollY;
+      continuous = false;
+      try { localStorage.setItem('atlas-roles', JSON.stringify(roles)); } catch { /* use in memory */ }
+      render();
+      panel.querySelector('details').open = true;
+      window.scrollTo(0, y);
+    };
+    if (albums.length > 8) {
+      const search = el('input');
+      search.id = 'filter-albums';
+      search.type = 'search';
+      search.disabled = busy;
+      search.placeholder = t('按相册名称或路径查找', 'Find an album by name or path');
+      search.setAttribute('aria-label', search.placeholder);
+      search.value = filter;
+      search.oninput = () => {
+        filter = search.value;
+        for (const row of details.querySelectorAll('.album-row')) {
+          row.hidden = !row.dataset.path.includes(filter.trim().toLowerCase());
+        }
+      };
+      details.append(search);
+      const tools = el('div', '', 'actions');
+      for (const [key, text] of [['clear-targets', t('取消所有目标', 'Clear destinations')], ['default-roles', t('恢复默认范围', 'Reset scope')]]) {
+        const edit = el('button', text, 'small-action');
+        edit.id = key;
+        edit.disabled = busy;
+        edit.onclick = () => {
+          filter = '';
+          for (const album of albums) {
+            if (key === 'default-roles') roles[album.path] = defaultRole(album);
+            else if (roles[album.path] === 'target') roles[album.path] = 'ignore';
+          }
+          refresh();
+        };
+        tools.append(edit);
+      }
+      details.append(tools);
+    }
     for (const a of albums) {
       const row = el('label', '', 'album-row');
+      row.dataset.path = a.path.toLowerCase();
+      row.hidden = !row.dataset.path.includes(filter.trim().toLowerCase());
       const select = el('select');
       select.disabled = busy;
       for (const [role, name] of [['source', t('散图来源', 'Source')], ['target', t('目标相册', 'Album')], ['ignore', t('忽略', 'Ignore')]]) {
@@ -214,26 +295,22 @@ export function mountLibrary(t) {
       }
       select.onchange = () => {
         roles[a.path] = select.value;
-        offset = 0;
-        try { localStorage.setItem('atlas-roles', JSON.stringify(roles)); } catch { /* use in memory */ }
-        render();
-        panel.querySelector('details').open = true;
+        refresh();
       };
-      if (roles[a.path] === 'source') sources += a.count;
-      if (roles[a.path] === 'target') targets++;
       row.append(el('span', a.path.slice(0, -1) + ' · ' + a.count), select);
       details.append(row);
     }
     panel.append(el('h2', t('本次整理', 'This batch')));
     if (scan.partial) panel.append(button('change-access', t('仅显示已授权照片 · 重新选择', 'Limited access · Change selection'), () => loadScope(true)));
-    const scope = el('p', t(sources + ' 张散图 · ' + targets + ' 个目标相册', sources + ' loose photos · ' + targets + ' destinations'), 'scope-count');
+    const scope = el('p', (review ? t(sources + ' 张待整理', sources + ' pending') : t(sources + ' 张散图', sources + ' loose photos')) +
+      t(' · ' + targets + ' 个目标相册', ' · ' + targets + ' destinations'), 'scope-count');
     const sourcesText = albums.filter(a => roles[a.path] === 'source').map(a => albumLabel(a.path)).join(t('、', ', '));
     const names = el('span');
     names.append(el('strong', t('散图来源', 'Photo sources')), el('small', sourcesText || '—'));
     summary.append(icon('camera'), names, icon('chevron'));
     summary.setAttribute('aria-label', t('调整相册范围', 'Change albums'));
     const strip = el('div', '', 'album-strip');
-    for (const a of albums.filter(a => roles[a.path] === 'target')) {
+    for (const a of albums.filter(a => roles[a.path] === 'target').slice(0,24)) {
       const cover = el('figure');
       const jpeg = scan.covers?.get(a.path);
       if (jpeg) {
@@ -246,11 +323,20 @@ export function mountLibrary(t) {
       strip.append(cover);
     }
     panel.append(scope, details, strip);
-    if (offset >= sources) offset = 0;
-    if (sources > 30) panel.append(el('p', t('本批第 ', 'Batch ') + (offset + 1) + ' – ' + Math.min(sources, offset + 30), 'note'));
-    if (!targets || !sources || targets > 24) {
+    if (!targets || (!sources && !review) || targets > 24) {
       details.open = true;
       panel.append(el('p', t(...messages[targets > 24 ? 'tooMany' : 'scope']), 'note'));
+    }
+    if (review) {
+      const reviewBar = el('div', '', 'review-bar');
+      const check = button('review-photos', t('待确认 · ' + review + ' 张', 'Review ' + review + ' photos'), openReview);
+      check.disabled ||= !targets || targets > 24;
+      reviewBar.append(check, button('retry-photos', t('重新识别', 'Requeue'), async () => {
+        if (!confirm(t('把所选来源的待确认照片放回待整理列表？这一步不会更改照片。', 'Return these photos to the unfiled list? No photos will change.'))) return;
+        await request('resetReview', { roles });
+        await loadScope();
+      }));
+      panel.append(reviewBar);
     }
     const switcher = el('div', '', 'mode-switch');
     for (const flag of [false, true]) {
@@ -258,15 +344,31 @@ export function mountLibrary(t) {
       b.id = flag ? 'file-move' : 'file-copy';
       b.setAttribute('aria-pressed', String(move === flag));
       b.disabled = busy;
-      b.onclick = () => { move = flag; render(); };
+      b.onclick = () => { move = flag; continuous = false; render(); };
       switcher.append(b);
     }
     const action = button('file-now', t('一键智能分配', 'Auto-file photos'), distribute, 'button primary');
     action.disabled ||= !targets || !sources || targets > 24;
     panel.append(switcher, el('p', move
       ? t('先备份再请求系统授权。仅移动 DCIM 和 Pictures 中的照片，下载等其他目录只复制。重名或不确定的照片留在原位。', 'Android will ask before moving files from DCIM and Pictures. Downloads and other sources are copied. Uncertain photos stay put.')
-      : t('先备份，再把匹配明确的照片复制到已有相册。拿不准的留在原位。', 'Back up first, then copy confident matches. Uncertain photos stay in place.'), 'note'),
-      action, el('p', t('每批最多 30 张，每本最多取 4 张样片。系统提供的副本和备份可能不含 GPS 信息。', 'Up to 30 photos per batch, 4 examples per album. Copies and backups may omit GPS data.'), 'note'));
+      : t('先备份，再把匹配明确的照片复制到已有相册。拿不准的留在原位。', 'Back up first, then copy confident matches. Uncertain photos stay in place.'), 'note'));
+    if (sources > 30) {
+      if (!move) {
+        const all = el('label', '', 'continuous');
+        const input = el('input');
+        input.type = 'checkbox';
+        input.id = 'all-batches';
+        input.checked = continuous;
+        input.disabled = busy;
+        input.onchange = () => { continuous = input.checked; render(); };
+        all.append(input, el('span', t('连续整理全部 ' + sources + ' 张', 'Process all ' + sources + ' photos')));
+        panel.append(all);
+      }
+      panel.append(el('p', continuous && !move
+        ? t('请保持应用在前台。每 30 张单独备份，随时可以停止。', 'Keep the app open. Separate backups every 30 photos. Stop any time.')
+        : t('本批处理前 30 张。', 'This batch processes the first 30 photos.'), 'note'));
+    }
+    if (sources) panel.append(action, el('p', t('每个相册最多取 4 张样片。系统提供的副本和备份可能不含 GPS 信息。', 'Up to 4 examples per album. Copies and backups may omit GPS data.'), 'note'));
   }
   function renderHistory() {
     panel.append(el('h2', t('备份与撤回', 'Backups & undo')),
@@ -276,6 +378,11 @@ export function mountLibrary(t) {
       const row = el('article', '', 'batch');
       const remaining = b.applied + b.interrupted;
       const when = new Date(Number(b.id)).toLocaleString(t('zh-CN', 'en'), { dateStyle: 'medium', timeStyle: 'short' });
+      if (b.damaged) {
+        row.append(el('strong', when), el('p', t('无法读取本批记录，照片与备份均已保留。', 'Unreadable record. Files left untouched.'), 'note'));
+        panel.append(row);
+        continue;
+      }
       const group = el('div', '', 'miniatures');
       for (const jpeg of b.images || []) {
         const img = el('img');
@@ -287,10 +394,14 @@ export function mountLibrary(t) {
       row.append(el('strong', (b.move ? t('移动', 'Move') : t('复制', 'Copy')) + ' · ' + when),
         el('p', t('备份 ' + b.count + ' 张，已分配 ' + b.applied + ' 张，已撤回 ' + b.undone + ' 张',
           b.count + ' backed up · ' + b.applied + ' filed · ' + b.undone + ' undone') + ' · ' + (b.bytes / 1048576).toFixed(1) + ' MiB', 'note'));
-      if (b.interrupted) row.append(el('p', t('有未完成操作，可尝试撤回。', 'An operation was interrupted. Try undo.'), 'note'));
+      if (b.interrupted) row.append(el('p', t(b.interrupted + ' 张写入中断，可尝试撤回。', b.interrupted + ' interrupted. Try undo.'), 'note'));
+      if (b.unfiled) row.append(el('p', t(b.unfiled + ' 张未分配，仍在原位。', b.unfiled + ' not filed.'), 'note'));
+      if (b.released) row.append(el('p', t(b.released + ' 张已解除分配。', b.released + ' released.'), 'note'));
+      if (b.archived) row.append(el('p', t('原图备份已转存至下载目录，请保管 ZIP。仍可撤回未改动的文件。', 'Originals archived to Downloads. Keep the ZIP. Unchanged files can still be undone.'), 'note'));
       const actions = el('div', '', 'actions');
-      actions.append(button('export-' + b.id, t('导出备份', 'Export backup'), async () => {
+      if (!b.archived) actions.append(button('export-' + b.id, t('导出备份', 'Export backup'), async () => {
         await request('export', { id: b.id });
+        b.exported = true;
         status.textContent = t('备份已导出至下载目录下的 PhotosHelper 文件夹。', 'Backup saved to Downloads/PhotosHelper.');
       }));
       if (remaining) actions.append(button('undo-' + b.id, t('撤回本次分配', 'Undo batch'), async () => {
@@ -301,6 +412,8 @@ export function mountLibrary(t) {
         status.textContent = left ? t('还有 ' + left + ' 张未撤回。请检查文件改动、权限或重名。', left + ' protected. Check edits, access or name conflicts.')
           : t('已撤回本次分配，备份仍保留。', 'Batch undone. Your backup is retained.');
         await history();
+        const current = batches.find(item => item.id === b.id);
+        if (current && left && after.applied > after.moved.length) current.checkMissing = true;
       }));
       else actions.append(button('clear-' + b.id, t('删除备份', 'Delete backup'), async () => {
         if (confirm(t('永久删除这一批应用内备份？手机相册不会改变。', 'Permanently delete this backup? Albums will not change.'))) {
@@ -308,7 +421,39 @@ export function mountLibrary(t) {
           await history();
         }
       }));
+      actions.append(button('detail-' + b.id, b.items ? t('收起明细', 'Hide files') : t('照片去向', 'Show files'), async () => {
+        b.items = b.items ? null : (await request('details', { id: b.id })).items;
+      }));
+      if (b.checkMissing) actions.append(button('missing-' + b.id, t('核对已删除的副本', 'Check missing copies'), async () => {
+        if (!confirm(t('若目标副本已找不到且原图完整，将原图重新列入待整理。不会删除照片，备份仍保留。继续吗？', 'Requeue intact originals whose copies are missing? No files will be deleted. Backups are kept.'))) return;
+        const {count} = await request('releaseMissing', {id: b.id});
+        status.textContent = t('已重新列入待整理 ' + count + ' 张。其他冲突仍保留。', count + ' returned to the queue. Other conflicts remain protected.');
+        await history();
+      }));
+      if (b.exported && !b.archived && remaining && !b.interrupted) {
+        actions.append(button('archive-' + b.id, t('释放备份空间', 'Free space'), async () => {
+          if (!confirm(t('核对下载目录中的 ZIP 后，删除本批应用内原图备份？保留分配记录和撤回功能。请勿删除 ZIP。', 'Verify the ZIP in Downloads and remove in-app backup images? Filing records and undo stay available. Keep your ZIP.'))) return;
+          await request('archive', { id: b.id });
+          await history();
+          status.textContent = t('已核对 ZIP 并释放应用内备份空间。', 'ZIP verified. In-app space reclaimed.');
+        }));
+      }
       row.append(actions);
+      if (b.items) {
+        const list = el('ol', '', 'batch-items');
+        for (const item of b.items) {
+          const state = item.state === 'undone' ? t('已撤回', 'Undone')
+            : item.state === 'released' ? t('副本缺失，已解除分配', 'Missing copy, released')
+            : item.state === 'conflict' ? t('重名，未移动', 'Name conflict, not moved')
+            : item.state === 'writing' || item.state === 'deleting' ? t('操作中断', 'Interrupted')
+            : item.state === 'applied' ? item.move ? t('已移动', 'Moved') : t('已复制', 'Copied')
+            : t('未分配', 'Not filed');
+          const line = el('li');
+          line.append(el('b', state), el('span', item.source), el('span', '→ ' + item.dest));
+          list.append(line);
+        }
+        row.append(list);
+      }
       panel.append(row);
     }
   }
@@ -365,15 +510,21 @@ export function mountLibrary(t) {
       if (!scan && !busy) panel.append(button('retry', t('重新读取相册', 'Read albums again'), () => loadScope(true), 'button primary'));
     }
     if (view === 'history') renderHistory();
-    if (view === 'result') {
-      panel.append(el('h2', t('分配结果', 'Results')));
+    if (view === 'result' && !processing) {
+      panel.append(el('h2', reviewing ? t('待确认', 'Review photos') : continuous ? t('最近一批', 'Last batch') : t('分配结果', 'Results')));
       for (const r of results) {
         const row = el('div', '', 'album-row');
-        const img = el('img');
-        img.src = r.thumb;
-        img.alt = '';
-        row.append(img, el('span', r.name));
-        if (!r.target) {
+        if (r.thumb) {
+          const img = el('img');
+          img.src = r.thumb;
+          img.alt = '';
+          row.append(img);
+        } else row.append(icon('album'));
+        const caption = el('span', r.name);
+        if (r.conflict) caption.append(el('small', t('重名或写入冲突', 'Name or write conflict')));
+        row.append(caption);
+        if (r.unreadable) row.append(el('strong', t('无法读取', 'Unreadable')));
+        else if (!r.target) {
           const select = el('select');
           select.setAttribute('aria-label', t('指定相册 ', 'File manually ') + r.name);
           select.add(new Option(t('留在原位', 'Unchanged'), ''));
@@ -391,12 +542,19 @@ export function mountLibrary(t) {
         const batch = await request('apply', { items: picked.map(r => ({ id: r.id, target: r.choice })), move });
         for (const r of picked) {
           r.applied = batch.ids.includes(r.id);
-          r.target = r.choice;
+          if (r.applied) r.target = r.choice;
+          else r.conflict = true;
+          r.choice = '';
         }
-        status.textContent = t('手动分配完成，共 ', 'Manually filed ') + batch.applied + t(' 张。', ' photos.');
+        status.textContent = t('手动分配完成，共 ' + batch.applied + ' 张。',
+          'Manually filed ' + batch.applied + (batch.applied === 1 ? ' photo.' : ' photos.'));
       }, 'button primary'));
-      if (more > 0) actions.append(button('next-batch', t('下一批', 'Next batch'), () =>
-        loadScope(false, offset + results.filter(r => !r.applied).length)));
+      if (more > 0 && results.length) {
+        const next = button('next-batch', t('下一批', 'Next batch'), () =>
+          reviewing ? openReview(true) : distribute(true));
+        next.disabled ||= picked.length > 0;
+        actions.append(next);
+      }
       actions.append(button('review-batches', t('查看备份与撤回', 'Backups & undo'), history),
         button('rescan', t('继续整理', 'Scan again'), () => loadScope()));
       panel.append(actions);

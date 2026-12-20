@@ -1,4 +1,4 @@
-# 相册罗盘 · photos helper Android 1.4.0 测试版
+# 相册罗盘 · photos helper Android 1.5.0 测试版
 
 适用于 Android 11 及以上。安装包内置工作台、示例和 MobileNet 模型，首次使用即可离线运行。扫描系统媒体库的功能仅在 Android 应用中启用。网页版仍通过文件选择和 ZIP 导出整理副本。
 
@@ -11,9 +11,27 @@
 5. 在「备份」查看批次、导出备份或撤回。复制模式只移除本次生成且仍能核验的副本。移动模式将未改动的照片放回原目录。发现改动、同名占位、权限变化或文件缺失时保留现场，可以恢复访问后重试。撤回后备份仍在，可手动删除。
 6. 「手动」保留了参考照片、探索分组、去重、裁剪对照、草稿和 ZIP 导出。示例不会自动写入系统相册。
 
+## 日常使用
+
+相册较多时展开「散图来源」，按路径查找，也可先点「取消所有目标」，再选这次要用的相册。每次最多 24 个目标。新加的相册不会在本轮中途参与识别。目标样片损坏时需检查对应相册或把它设为忽略。
+
+散图多于 30 张时，默认仍先处理 30 张。保留原图模式可勾选「连续整理全部」，保持应用在前台，结束后显示总数及最后一批结果。每批开始前会检查空间。复制模式另需相应的备份和目标副本空间。点击「停止整理」后，正在识别的照片可能需要几秒才能停下，正在写入的一批会先完成。移动原图需要逐批授权。
+
+选择「待确认」可手动指定去向，无法解码的散图只标记，不会写入相册。选择「重新识别」会把当前来源中待确认的照片放回待整理列表，不会移动文件。进程重启后，重新扫描会跳过已分配且仍能匹配记录的照片。照片的文件名、路径或元数据变化后可能被重新识别。扫描通过系统媒体库完成，不枚举云端和当前未授权的内容。
+
 ## 备份边界
 
 每批开始前将受影响的照片复制到应用私有目录，逐个校验文件摘要并持久保存清单。Android 返回的照片数据可能已移除位置信息。校验范围是应用读到的字节。清单记录的状态可用于重启后撤回。应用崩溃或授权改变时，部分文件可能已完成，需查看批次记录。导出的备份 ZIP 包含 originals 目录和 batch.json，供手动恢复，不支持导入 ZIP 自动回滚。应用内记录随卸载丢失。[照片与备份说明](android-privacy.md)
+
+「照片去向」列出原路径、目标路径和操作状态。若应用被系统结束，请先到「备份」检查中断的批次。点击「撤回本次分配」，未完成的写入和已撤回的照片分开计数。若已在系统图库手动删除本次副本，撤回后仍提示冲突，可选「核对已删除的副本」。仅在拥有完整读取权限、找不到副本且原图完整的情况下，才会解除该条分配记录。这个操作不删除任何照片。移动、内容变更和其他冲突请人工核对。
+
+确认整理结果后，可点「导出备份」。在仍有已分配照片的完整批次中，再选「释放备份空间」，应用会核对导出的 ZIP 及其每张照片，然后才清理应用内的原图副本。操作清单仍会保留，撤回仍需满足文件未更改等条件。请保管好 ZIP。导出 ZIP 也会占用设备存储。若文件已丢失或损坏，重新导出后再清理。
+
+## Daily use and recovery
+
+Select camera, screenshots and downloads or adjust sources by folder. Choose up to 24 destination albums. Each needs readable example photos. Keep originals is the default. Enable processing all photos for longer copy runs. Keep the app in the foreground. Each group of up to 30 has its own backup. Stop waits for any active write. Move mode requires Android permission per batch and copies photos outside DCIM and Pictures.
+
+Review uncertain or unreadable photos later, even after restarting. Requeue returns them to the unfiled list. Check Show files before undo. Edited or inaccessible items stay protected. If a copy was deleted outside the app, Check missing copies can release its intact source for re-filing with full photo access. Free space verifies the exported ZIP and removes private backup images while retaining the local record. Keep the archive in a safe place. Uninstalling clears records. ZIP recovery is manual and location metadata may be missing.
 
 ## Build and verify
 
@@ -45,5 +63,7 @@ Use a clean Android 15 x86_64 virtual device. Copy only the included demonstrati
 | Download | shore-03.jpg and a renamed copy of shore-01.jpg |
 
 Verify denial and retry, album scope changes, both filing modes, rejecting the Android write prompt, undo after process restart and export of a backup. Compare exported bytes with the source fixtures. Change one destination copy before undo to exercise conflict protection. The deliberately repeated photos check routing and integrity. They do not measure general model accuracy.
+
+For a separate multi-batch test, start an empty disposable AVD named AtlasQA, set ANDROID_SERIAL to that emulator, put adb on PATH or set ADB, and run `node tests/seed-emulator.mjs` from the repository root. It refuses non-emulator serials, unexpected AVD names or nonempty fixture folders. Wait for MediaStore to list 64 source images and 2 references. One source is deliberately broken. Enable continuous filing. Check that filed and deferred counts add up to 64, the broken image is marked unreadable, and all deferred images are still available after a process restart. Undo all writes and compare the image paths and hashes against the printed fixture directory. Repeat with an interruption during writing. In a fresh test, edit an exported ZIP before freeing space and verify that backup files are retained.
 
 Before distributing a release, test more OS versions, low storage, permission changes, interrupted operations, large libraries, camera metadata and device-specific gallery behavior. Review the release identifier, signing, sample licenses, privacy disclosures and photo access declaration for the chosen store.
