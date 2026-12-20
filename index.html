@@ -3,24 +3,25 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#f6f2e8" />
+    <meta name="theme-color" content="#fcfbf8" />
     <meta
       name="description"
-      content="相册罗盘 Album Atlas。在浏览器本地根据参考照片整理相册，或探索新的分组，再导出整理后的照片副本。"
+      content="相册罗盘 photos helper。在浏览器本地根据参考照片整理相册，或探索新的分组，再导出整理后的照片副本。"
     />
-    <title>相册罗盘 · Album Atlas</title>
-    <link rel="icon" href="./assets/brand-mark.svg" type="image/svg+xml" />
+    <title>相册罗盘 · photos helper</title>
+    <link rel="icon" href="./assets/aperture.svg" type="image/svg+xml" />
     <link rel="manifest" href="./app.webmanifest" />
     <link rel="stylesheet" href="./src/style.css" />
     <link rel="stylesheet" href="./src/crop-review.css" />
+    <link rel="stylesheet" href="./src/phone.css" />
   </head>
   <body>
     <a class="skip" href="#workspace" data-cn="跳到整理工作区" data-en="Skip to workspace"
       >跳到整理工作区</a
     >
     <header class="mast">
-      <a href="#top" class="brand" aria-label="Album Atlas"
-        ><img src="./assets/brand-mark.svg" alt="" width="44" height="33" /><span>Album Atlas</span
+      <a href="#top" class="brand" aria-label="photos helper"
+        ><img src="./assets/aperture.svg" alt="" width="44" height="33" /><span>photos helper</span
         ><i></i><small data-cn="相册罗盘" data-en="Photo organizer">相册罗盘</small></a
       >
       <button type="button" id="language" class="language" lang="en" aria-label="Switch to English">
@@ -58,7 +59,7 @@
             </button>
           </div>
         </div>
-        <figure class="spread" aria-label="Album Atlas photo contact sheet">
+        <figure class="spread" aria-label="photos helper photo contact sheet">
           <div class="print print-a">
             <img src="./assets/demo/shore-01.jpg" alt="" fetchpriority="high" /><span
               ><b>01</b> COAST</span

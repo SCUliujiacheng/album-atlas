@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">相册罗盘</string>
+    <string name="picker_error">无法打开所选照片，请重试。 / Unable to open photos. Please try again.</string>
+    <style name="AtlasTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#FCFBF8</item>
+        <item name="android:statusBarColor">#FCFBF8</item>
+        <item name="android:navigationBarColor">#FCFBF8</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:colorAccent">#116B47</item>
+    </style>
+</resources>

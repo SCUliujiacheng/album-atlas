@@ -36,5 +36,5 @@ export async function startServer({port = 4173, host = '127.0.0.1'} = {}) {
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
   const server = await startServer({port:Number(process.env.PORT || 4173)});
-  console.log('Album Atlas is ready at http://127.0.0.1:' + server.address().port);
+  console.log('photos helper is ready at http://127.0.0.1:' + server.address().port);
 }

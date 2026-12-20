@@ -31,15 +31,23 @@ function uniqueName(value, used, preserveExtension = false) {
   return name;
 }
 
-export async function exportAlbums(photos, groups) {
+// Without a sink the browser receives a Blob. Native exports await each write
+// in ZIP order and let the caller discard the partial file on any failure.
+export async function exportAlbums(photos, groups, sink) {
   const byId = new Map(photos.map(p => [p.id, p]));
   const omittedCopies = photos.filter(p => p.skipExport === true);
   const groupNames = new Set(['album-atlas.json']);
   const seen = new Set(), manifest = [], parts = [];
   const zip = new Zip((error, chunk) => {
     if (error) throw error;
-    parts.push(chunk);
+    if (chunk.length) parts.push(chunk);
   });
+  // ZipPassThrough emits synchronously, sometimes several times per push.
+  // fflate ignores promises returned from its callback, so drain outside it.
+  async function flush() {
+    for (const part of parts) await sink(part);
+    parts.length = 0;
+  }
   for (const group of groups) {
     if (!group.photoIds.length) continue;
     const folder = uniqueName(group.name, groupNames);
@@ -52,8 +60,12 @@ export async function exportAlbums(photos, groups) {
       const path = folder + '/' + uniqueName(photo.name, fileNames, true);
       const entry = new ZipPassThrough(path);
       zip.add(entry);
-      for await (const chunk of readBlob(photo.blob)) entry.push(chunk);
+      for await (const chunk of readBlob(photo.blob)) {
+        entry.push(chunk);
+        if (sink) await flush();
+      }
       entry.push(new Uint8Array(), true);
+      if (sink) await flush();
       manifest.push({ original: photo.name, path, bytes: photo.blob.size });
     }
   }
@@ -66,6 +78,7 @@ export async function exportAlbums(photos, groups) {
   if (omittedCopies.length) contents.skippedCopies = omittedCopies.map(p => ({original:p.name, bytes:p.blob.size}));
   index.push(strToU8(JSON.stringify(contents, null, 2)), true);
   zip.end();
+  if (sink) return flush();
   return new Blob(parts, {type: 'application/zip'});
 }
 

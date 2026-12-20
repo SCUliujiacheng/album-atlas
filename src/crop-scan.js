@@ -27,7 +27,7 @@ export async function scanCrops(photos, { signal, onProgress } = {}) {
   try {
     worker = new Worker(new URL('./crop-worker.js', import.meta.url), {
       type: 'module',
-      name: 'Album Atlas crop search',
+      name: 'photos helper crop search',
     });
   } catch {
     throw unsupported();

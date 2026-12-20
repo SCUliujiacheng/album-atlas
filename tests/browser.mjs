@@ -89,7 +89,7 @@ try {
   monitor(page);
   await page.goto(origin);
   await ready(page);
-  assert.match(await page.title(), /Album Atlas/);
+  assert.match(await page.title(), /photos helper/);
   await page.locator('#language').click();
   await page.reload();
   await button(page, 'Match albums').waitFor();

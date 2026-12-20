@@ -1,4 +1,4 @@
-name: Verify Album Atlas
+name: Verify photos helper
 on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
@@ -17,3 +17,4 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run test:browser
       - run: npm run test:crops
+      - run: npm run test:phone

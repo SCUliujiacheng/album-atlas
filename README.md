@@ -1,10 +1,12 @@
-# Album Atlas · 相册罗盘
+# photos helper · 相册罗盘
 
-**把散图归进已有相册，或先比较几种分法，再决定照片该去哪。** 在浏览器里运行，无需账号、API Key 或安装软件。
+**把散图分到已有相册，拿不准的留给你。** 网页版可预览、调整和导出 ZIP。Android 测试版可直接整理手机相册，分配前备份，按批次撤回。两版都在本机处理照片。
+
+[Android 测试版使用与构建说明](docs/android.md) · [照片与备份说明](docs/android-privacy.md)
 
 [**打开相册罗盘**](https://sculiujiacheng.github.io/album-atlas/) · [English guide](#english-guide) · [模型实测](docs/model-evaluation.md) · [报告问题](https://github.com/SCUliujiacheng/album-atlas/issues)
 
-![Album Atlas 界面，包含示例照片与两种整理入口](docs/workbench.png)
+![photos helper 界面，包含示例照片与两种整理入口](docs/workbench.png)
 
 ### 同一张照片有好几个版本，导出哪一张？
 
@@ -51,9 +53,11 @@ npm start
 
 ### English guide
 
+**Android preview** runs the same local model inside a bundled Android app. It can copy photos to existing albums or request permission to move originals, creates on-device backups before filing, and supports undo by batch. [Android build and testing](docs/android.md) · [Privacy](docs/android-privacy.md)
+
 **Possible crops.** Import unsorted photos and start the optional crop review. Compare the originals at full resolution, inspect the proposed rectangle, and keep both files as reviewed. The worker stops at the 61st candidate and shows at most 60 direct pairs. [Practice photos](docs/crop-practice.zip) · [Measured comparison with ImageHash](docs/crop-review.md)
 
-**Album Atlas organizes photos privately in your browser.** Open the app, switch to **English**, and try the sample collection or choose your own images. There are two workflows.
+**photos helper organizes photos privately in your browser.** Open the app, switch to **English**, and try the sample collection or choose your own images. There are two workflows.
 
 - **Match existing albums.** Import a folder of reference albums, add new photos, and review suggested destinations. Uncertain matches stay in a separate queue. You can create a destination, move a photo, or set aside the whole queue.
 - **Discover new groups.** Preview several arrangements of the same photos by visual similarity, color, dates, or orientation. Choose a plan, rename the groups, then export copies of the original files in a ZIP.
@@ -73,6 +77,7 @@ npm run check:offline
 npx playwright install chromium
 npm run test:browser
 npm run test:crops
+npm run test:phone
 ```
 
 The browser suite exercises folder import, both sorting modes, manual correction, local drafts, offline inference and byte-for-byte export. After changing app assets, regenerate the offline cache manifest with `npm run build:offline`.

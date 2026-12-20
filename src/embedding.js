@@ -22,7 +22,7 @@ function watchProgress() {
 
 function workerModel(frame) {
   if (!worker) {
-    worker = new Worker(new URL('./embed-worker.js', import.meta.url), { type: 'module', name: 'Album Atlas inference' });
+    worker = new Worker(new URL('./embed-worker.js', import.meta.url), { type: 'module', name: 'photos helper inference' });
     worker.onerror = event => {
       event.preventDefault();
       disableWorker(new Error(event.message || 'The inference worker could not start'));

@@ -3,6 +3,9 @@ import { saveDraft, loadDraft, clearDraft, hasDraft } from './draft.js';
 import { duplicateGroups, upgradePhotoFingerprints } from './duplicates.js';
 import { createCropReview } from './crop-review.js';
 
+import { android, saveToDownloads } from './android.js';
+import { mountLibrary } from './library.js';
+
 const byId = (id) => document.getElementById(id);
 const desk = byId('desk');
 const looseInput = byId('loose-input');
@@ -19,6 +22,7 @@ try {
 }
 const t = (cn, en) => (language === 'en' ? en : cn);
 const cropReview = createCropReview(t);
+const library = android ? mountLibrary(t) : null;
 const fresh = () => ({
   mode: 'known',
   albums: [],
@@ -86,11 +90,12 @@ const errText = (err) => err?.message || String(err);
 
 function translate() {
   document.documentElement.lang = language === 'en' ? 'en' : 'zh-CN';
-  document.title = t('相册罗盘 · Album Atlas', 'Album Atlas · Local photo organizer');
+  document.title = t('相册罗盘 · photos helper', 'photos helper · Local photo organizer');
   for (const node of document.querySelectorAll('[data-cn]'))
     node.textContent = t(node.dataset.cn, node.dataset.en);
   for (const node of document.querySelectorAll('[data-label-cn]'))
     node.setAttribute('aria-label', t(node.dataset.labelCn, node.dataset.labelEn));
+  library?.render();
   const lang = byId('language');
   lang.textContent = t('English', '简体中文');
   lang.lang = t('en', 'zh-CN');
@@ -144,8 +149,8 @@ function looseWell() {
       'p',
       {},
       t(
-        '把照片拖到这里，或选择 JPEG、PNG、WebP 等图片。照片只在本机处理。',
-        'Drop photos here or choose JPEG, PNG, WebP and other supported images. Processing stays on your device.',
+        android ? '从手机选择照片，整理后可导出 ZIP。' : '把照片拖到这里，或选择 JPEG、PNG、WebP 等图片。照片只在本机处理。',
+        android ? 'Choose photos to organize and export as a ZIP.' : 'Drop photos here or choose JPEG, PNG, WebP and other supported images. Processing stays on your device.',
       ),
     ),
     button(
@@ -336,7 +341,7 @@ function limitsView() {
   return el(
     'details',
     { class: 'format-note' },
-    el('summary', {}, t('支持的格式、容量与练习图片', 'Supported formats, limits and practice photos')),
+    el('summary', {}, android ? t('支持的格式与容量', 'Formats and limits') : t('支持的格式、容量与练习图片', 'Supported formats, limits and practice photos')),
     el(
       'p',
       { class: 'note' },
@@ -345,7 +350,7 @@ function limitsView() {
         'Supports JPEG, PNG, WebP, GIF, BMP and browser-decodable AVIF. Convert HEIC or camera RAW to JPEG first. Up to 32 MiB per photo, and 300 photos or 512 MiB in total, including references.',
       ),
     ),
-    el('a', { id:'crop-practice-help', class:'crop-practice', href:'./docs/crop-practice.zip', download:'crop-practice.zip' },
+    !android && el('a', { id:'crop-practice-help', class:'crop-practice', href:'./docs/crop-practice.zip', download:'crop-practice.zip' },
       t('下载裁剪练习图片（ZIP），解压后选择图片进行对照。', 'Download crop practice photos (ZIP). Unzip and choose the images to compare them.')),
   );
 }
@@ -363,14 +368,14 @@ function refWell() {
       'p',
       {},
       t(
-        '选择一个相册文件夹，或选择包含多个相册子文件夹的目录。也可以单独命名一组参考照片。',
-        'Pick an album folder or a parent folder containing several albums. You can also name a set of reference photos.',
+        android ? '为相册命名，再挑选几张参考照片。' : '选择一个相册文件夹，或选择包含多个相册子文件夹的目录。也可以单独命名一组参考照片。',
+        android ? 'Name an album, then select representative photos.' : 'Pick an album folder or a parent folder containing several albums. You can also name a set of reference photos.',
       ),
     ),
     el(
       'div',
       { class: 'actions' },
-      button(t('导入相册文件夹', 'Import album folders'), () => folderInput.click()),
+      !android && button(t('导入相册文件夹', 'Import album folders'), () => folderInput.click()),
       button(t('新建参考相册', 'New reference album'), () => {
         byId('reference-name').value = '';
         byId('name-dialog').showModal();
@@ -405,11 +410,11 @@ function render() {
   byId('draft-load').disabled = byId('draft-clear').disabled = state.busy || storageState !== 'saved';
   byId('draft-status').textContent =
     storageState === 'saved'
-      ? t('此浏览器中有一份草稿。', 'One saved draft is available in this browser.')
+      ? t('本机有一份草稿。', 'One saved draft is available in this browser.')
       : storageState === 'unavailable'
-        ? t('此浏览器目前无法使用本机存储。', 'Local draft storage is unavailable in this browser.')
+        ? t('目前无法使用本机存储。', 'Local draft storage is unavailable in this browser.')
         : storageState === 'checking'
-          ? t('正在检查浏览器存储…', 'Checking local storage…')
+          ? t('正在检查本机存储…', 'Checking local storage…')
           : t('尚无已保存的本机草稿。', 'No draft saved on this device.');
   byId('known').setAttribute('aria-pressed', String(known));
   byId('discover').setAttribute('aria-pressed', String(!known));
@@ -1053,17 +1058,22 @@ async function download(res) {
       const groups = res.groups
         .filter((g) => g.photoIds.length)
         .map((g) => ({ ...g, name: albumName(g) }));
-      const zip = await exportAlbums(state.photos, groups);
-      const url = URL.createObjectURL(zip);
-      const anchor = el('a', { href: url, download: 'album-atlas.zip' });
-      document.body.append(anchor);
-      anchor.click();
-      anchor.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      if (android) {
+        await saveToDownloads((write) => exportAlbums(state.photos, groups, write));
+      } else {
+        const zip = await exportAlbums(state.photos, groups);
+        const url = URL.createObjectURL(zip);
+        const anchor = el('a', { href: url, download: 'photos-helper.zip' });
+        document.body.append(anchor);
+        anchor.click();
+        anchor.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      }
       unsavedReviews.delete(res);
       state.dirty =
         !state.sample && unsavedReviews.has(state[state.mode === 'known' ? 'discover' : 'known']);
-      notice(
+      if (android) notice('ZIP 已保存至下载目录下的 PhotosHelper 文件夹。', 'ZIP saved to Downloads/PhotosHelper.');
+      else notice(
         'ZIP 已准备好，浏览器已收到下载请求。',
         'Your ZIP is ready. The browser has received the download.',
       );
@@ -1229,7 +1239,7 @@ byId('draft-clear').addEventListener('click', async () => {
   if (
     !window.confirm(
       t(
-        '删除这个浏览器中保存的草稿？当前工作台和设备上的原图会保留。',
+        '删除本机保存的草稿？当前工作台和设备上的原图会保留。',
         'Delete this browser’s saved draft? Your current workspace and original files will stay in place.',
       ),
     )
@@ -1251,7 +1261,19 @@ hasDraft()
     storageState = 'unavailable';
     render();
   });
-if ('serviceWorker' in navigator) {
+if (android) {
+  window.atlasBack = () => {
+    const modal = document.querySelector('dialog[open]');
+    if (modal) { modal.close(); return true; }
+    if (state.busy || library.busy() || library.back()) return true;
+    if (window.scrollY > 16) { window.scrollTo(0, 0); return true; }
+    return state.dirty && !window.confirm(t(
+      '工作台有未保存的更改。切到后台前建议先保存草稿。仍要离开吗？',
+      'Unsaved work may be lost in the background. Leave anyway?',
+    ));
+  };
+}
+if (!android && 'serviceWorker' in navigator) {
   navigator.serviceWorker.register(new URL('../sw.js', import.meta.url)).catch(() => {
     // The online workflow also works where service workers are disabled.
   });

@@ -1,6 +1,6 @@
 # Demo photography
 
-These photographs are bundled with Album Atlas. The source links open their Wikimedia Commons file pages. Each local copy was resized without cropping, re-encoded as JPEG and stripped of embedded metadata. Each photograph retains its individual license.
+These photographs are bundled with photos helper. The source links open their Wikimedia Commons file pages. Each local copy was resized without cropping, re-encoded as JPEG and stripped of embedded metadata. Each photograph retains its individual license.
 
 | Local file | Original photograph | Photographer | License |
 | --- | --- | --- | --- |
