@@ -323,6 +323,12 @@ export function mountLibrary(t) {
       strip.append(cover);
     }
     panel.append(scope, details, strip);
+    if (scan.hasFiledPhotos && !sources && !review) {
+      panel.append(el('p', t('当前范围没有待整理的照片。已分配的照片不会重复入队。可查看之前的分配记录，或展开上方选项更改来源。',
+        'Nothing left in this selection. Filed photos stay out of the queue. Check your backups or change the source folders.'), 'note'),
+        button('completed-backups', t('查看备份与撤回', 'Backups & undo'), history));
+      return;
+    }
     if (!targets || (!sources && !review) || targets > 24) {
       details.open = true;
       panel.append(el('p', t(...messages[targets > 24 ? 'tooMany' : 'scope']), 'note'));

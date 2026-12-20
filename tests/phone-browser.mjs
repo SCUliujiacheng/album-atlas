@@ -31,10 +31,11 @@ try {
       Object.assign(albums[1], { count: 1064, review: 2 });
       albums.push(...Array.from({length: 80}, (_,i)=>({path:'Pictures/Trip-'+i+'/', count:33, writable:true})));
     };
+    window.filedAll = () => { albums.splice(0,3); };
     port1.onmessage = ({data}) => {
       const request = JSON.parse(data);
       const reply = {
-        authorize:{albums}, scan:{albums}, covers:{covers:photos},
+        authorize:{albums}, scan:{albums,hasFiledPhotos:true}, covers:{covers:photos},
         prepare:request.review ? {offset:0, total:2, refs:[{path:'Pictures/Trip-74/'}],
           loose:[{id:'1',name:'valid.jpg'},{id:'2',name:'broken.jpg'}]} : {error:'unexpected'},
         thumb: request.id==='2' ? {error:'unreadable'} : {jpeg:photos[0]},
@@ -113,6 +114,12 @@ try {
   await page.getByText('Manually filed 1 photo.', {exact:true}).waitFor();
   assert.equal(await page.locator('.album-row select').count(),0);
   await check('phone-review');
+  await page.evaluate(()=>window.filedAll());
+  await page.locator('#rescan').click();
+  await page.locator('#completed-backups').waitFor();
+  assert.equal(await page.locator('#file-now').count(),0);
+  assert.match(await page.locator('#library').innerText(),/Nothing left/);
+  await check('phone-completed');
   assert.deepEqual(errors, []);
   console.log('PASS phone tabs, roles, copy default, backup details, 86 albums, manual review and unreadable sources, zh/en portrait/landscape');
 } finally {

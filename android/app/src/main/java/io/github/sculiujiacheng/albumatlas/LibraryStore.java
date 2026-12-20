@@ -78,13 +78,17 @@ final class LibraryStore {
         Set<Long> created = new HashSet<>();
         backups.collect(filed, created);
         Map<Long, String> deferred = review.deferred();
+        boolean hasFiledPhotos = false;
         try (Cursor rows = resolver.query(IMAGES, COLUMNS, IS_PENDING + "=0 AND " + SIZE + ">0",
                 null, DATE_MODIFIED + " DESC, " + _ID + " DESC")) {
             if (rows == null) throw new IOException("query");
             while (rows.moveToNext()) {
                 Photo p = new Photo(rows);
                 if (p.path == null || p.name == null || p.mime == null || !p.mime.startsWith("image/")) continue;
-                if (created.contains(p.id) || filed.contains(p.stamp())) continue;
+                if (created.contains(p.id) || filed.contains(p.stamp())) {
+                    hasFiledPhotos = true;
+                    continue;
+                }
                 p.deferred = p.stamp().equals(deferred.get(p.id));
                 if (p.deferred) deferred.remove(p.id);
                 albums.computeIfAbsent(p.path, key -> new ArrayList<>()).add(p);
@@ -98,7 +102,7 @@ final class LibraryStore {
                     .put("review", count)
                     .put("writable", writable(entry.getKey())));
         }
-        return new JSONObject().put("albums", listing);
+        return new JSONObject().put("albums", listing).put("hasFiledPhotos", hasFiledPhotos);
     }
 
     private void resetPlan() {
