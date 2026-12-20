@@ -1,10 +1,12 @@
 import { extractEmbedding } from './embedding.js';
 import { icon } from './phone-icons.js';
 import { renderPhotos } from './phone-results.js';
+import { chosenIndices, recoveryPlan, renderRecovery } from './recovery.js';
 import { fileQueue, reviewPage, scopeCounts } from './library-queue.js';
 export { matchLibrary } from './library-queue.js';
 
 export function defaultRole(album) {
+  if (/^Pictures\/Photos Helper \d{13}\/?$/i.test(album.path)) return 'ignore';
   const name = album.path.replace(/\/+$/, '').split('/').pop().toLowerCase();
   if (/^(camera|screenshots?|screen shots|downloads?|相机|截屏|截图|屏幕截图|下载)$/.test(name)) return 'source';
   return album.writable ? 'target' : 'ignore';
@@ -62,7 +64,7 @@ export function mountLibrary(t) {
   section.append(status, panel);
 
   let more = 0, targetsForReview = [], reviewing = false, continuous = false;
-  let processing = false, stop = false, preview = null;
+  let processing = false, stop = false, preview = null, recovery = null;
   let filter = '', duplicateNames = new Set();
   const stopButton = el('button', '', 'small-action');
   stopButton.id = 'stop-filing';
@@ -102,9 +104,18 @@ export function mountLibrary(t) {
     port.postMessage(JSON.stringify({ action, ...data }));
   });
   const messages = {
+    badBackup: ['无法验证备份。请使用相册罗盘导出的完整备份 ZIP，保留原文件。', 'Backup verification failed. Use an intact photos helper backup ZIP. Keep the original archive.'],
+    restoreAccess: ['需要完整照片权限才能比对现有文件。请在系统设置中允许访问全部照片后重试。', 'Allow full photo access in Settings to check for existing photos.'],
+    restoreSpace: ['恢复空间不足。请为临时 ZIP、所选照片及系统运行预留空间。', 'Free up space for the temporary ZIP, selected photos and system storage.'],
+    restoreLimit: ['备份过大。单批照片合计上限为 2 GiB。请在电脑上手动解压核对。', 'Backups over 2 GiB require manual extraction on a computer.'],
+    restoreStale: ['备份已改变或预览已失效。请重新打开核对。', 'Backup changed or preview expired. Reopen it to check again.'],
+    picker: ['无法打开系统文件选择器。请检查文件应用。', 'Cannot open the Android file picker. Check the Files app.'],
     permission: ['需要允许访问照片才能识别相册。也可以在下方手动选图。', 'Allow photo access or use the manual picker below.'],
     fullAccess: ['需要完整相册权限才能核对缺失的副本。未改动任何文件。', 'Full photo access is required to check missing copies. Nothing changed.'],
     archive: ['导出的 ZIP 丢失、已修改或校验失败。应用内备份已保留，请重新导出。', 'ZIP missing or changed. The in-app backup is safe. Export again.'],
+    archiveSpace: ['空间不足，暂时无法核对 ZIP。应用内备份已保留。', 'Not enough room to check the ZIP. Your backup was kept.'],
+    batchLimit: ['本批超过 2 GiB，未开始分配。请在预览中减少选择。', 'Batch exceeds 2 GiB. Select fewer photos in preview.'],
+    backupNames: ['照片或路径无法安全备份，本批未开始分配。请核对重名文件、特殊字符或过长路径。', 'Cannot safely back up this batch. Check duplicate names, special characters or long paths.'],
     cancelled: ['已取消，手机相册未更改。', 'Cancelled. Your albums are unchanged.'],
     stale: ['相册内容已改变，请重新读取。', 'Album contents changed. Refresh the library.'],
     tooMany: ['每次最多选择 24 个目标相册，请把其余相册设为忽略。', 'Choose at most 24 destination albums.'],
@@ -131,7 +142,10 @@ export function mountLibrary(t) {
         '操作未完成。请检查权限、空间及「备份与撤回」中的本次记录。',
         'Could not finish. Check access, storage and the latest backup.',
       ]));
-      if (view === 'scope' || view === 'result') {
+      if (view === 'recovery') {
+        recovery = null;
+        view = 'history';
+      } else if (view === 'scope' || view === 'result') {
         view = 'scope';
         preview = null;
         scan = null;
@@ -178,11 +192,14 @@ export function mountLibrary(t) {
     scan.covers = new Map(paths.map((p, i) => [p, covers[i]]));
     status.textContent = '';
   }
-  async function history() {
+  let historyFilter = '';
+  async function history(query = historyFilter) {
+    recovery = null;
     preview = null;
     results = [];
     view = 'history';
-    batches = (await request('history')).batches;
+    batches = (await request('history', { query })).batches;
+    historyFilter = query;
     for (const b of batches.slice(0, 6)) {
       if (b.damaged || b.archived) continue;
       b.images = (await request('mini', { id: b.id })).images;
@@ -400,10 +417,52 @@ export function mountLibrary(t) {
         'Preview up to 30 at a time before writing. Up to 4 examples per album. Copies and backups may omit GPS.'), 'note'));
     }
   }
+  async function openRecovery(id) {
+    status.textContent = t('正在核对照片和备份，暂不写入…', 'Checking the backup and existing photos. No writes yet…');
+    const plan = id ? await request('recoverLocal', { id }) : await request('importBackup');
+    recovery = recoveryPlan(plan);
+    view = 'recovery';
+    status.textContent = '';
+  }
+  async function applyRecovery() {
+    const indices = chosenIndices(recovery);
+    if (!indices.length || !confirm(t('确认从备份恢复 ' + indices.length + ' 张？只新增文件，不删除已有照片。恢复操作不会加入分配撤回记录。',
+      'Restore ' + indices.length + ' from backup? Only new files will be added. This action has no automatic undo.'))) return;
+    status.textContent = t('正在重新验证备份并恢复照片，请保持应用打开…', 'Rechecking and restoring. Keep the app open…');
+    const { results } = await request('restoreSelected', { token: recovery.token, indices });
+    for (const { index, state } of results) recovery.rows[index].state = state;
+    recovery.completed = true;
+    status.textContent = '';
+  }
   function renderHistory() {
     panel.append(el('h2', t('备份与撤回', 'Backups & undo')),
       el('p', t('备份含系统提供的照片副本和原位置，可能不含 GPS 信息。卸载前请导出。撤回会跳过已改动的文件。', 'System-provided copies may omit GPS. Export before uninstalling. Changed files are protected.'), 'note'));
-    if (!batches.length) panel.append(el('p', t('还没有分配记录。', 'No batches yet.'), 'note'));
+    panel.append(button('import-backup', t('从备份 ZIP 恢复照片', 'Restore from backup ZIP'), openRecovery, 'button outline'),
+      el('p', t('仅打开可信的相册罗盘备份。先核对完整性和已有照片，再选择恢复。', 'Use only trusted photos helper backups. Verify first, then choose what to restore.'), 'note'));
+    if (batches.length || historyFilter) {
+      const search = el('form', '', 'backup-search');
+      search.setAttribute('role', 'search');
+      const input = el('input');
+      input.type = 'search';
+      input.id = 'backup-query';
+      input.disabled = busy;
+      input.value = historyFilter;
+      input.maxLength = 255;
+      input.placeholder = t('文件名或相册路径', 'File or album path');
+      input.setAttribute('aria-label', input.placeholder);
+      const submit = el('button', t('搜索', 'Search'), 'small-action');
+      submit.type = 'submit';
+      submit.disabled = busy;
+      search.onsubmit = e => {
+        e.preventDefault();
+        run(() => history(input.value.trim()));
+      };
+      search.append(input, submit);
+      panel.append(search);
+      if (historyFilter) panel.append(button('reset-backups', t('查看全部备份', 'Show all backups'), () => history('')));
+    }
+    if (!batches.length) panel.append(el('p', historyFilter ? t('没有找到匹配的备份。', 'No matching backups.')
+      : t('还没有分配记录。', 'No batches yet.'), 'note'));
     for (const b of batches) {
       const row = el('article', '', 'batch');
       const remaining = b.applied + b.interrupted;
@@ -426,6 +485,7 @@ export function mountLibrary(t) {
       row.append(el('strong', (b.move ? t('移动', 'Move') : t('复制', 'Copy')) + ' · ' + when),
         el('p', t('备份 ' + b.count + ' 张，已分配 ' + b.applied + ' 张，已撤回 ' + b.undone + ' 张',
           b.count + ' backed up · ' + b.applied + ' filed · ' + b.undone + ' undone') + ' · ' + size, 'note'));
+      if (b.match) row.append(el('p', b.match, 'note backup-match'));
       if (b.interrupted) row.append(el('p', t(b.interrupted + ' 张写入中断，可尝试撤回。', b.interrupted + ' interrupted. Try undo.'), 'note'));
       if (b.unfiled) row.append(el('p', t(b.unfiled + ' 张未分配，仍在原位。', b.unfiled + ' not filed.'), 'note'));
       if (b.released) row.append(el('p', t(b.released + ' 张已解除分配。', b.released + ' released.'), 'note'));
@@ -445,7 +505,7 @@ export function mountLibrary(t) {
           : t('已撤回本次分配，备份仍保留。', 'Batch undone. Your backup is retained.');
         await history();
         const current = batches.find(item => item.id === b.id);
-        if (current && left && after.applied > after.moved.length) current.checkMissing = true;
+        if (current && left && after.applied) current.checkMissing = true;
       }));
       else actions.append(button('clear-' + b.id, t('删除备份', 'Delete backup'), async () => {
         if (confirm(t('永久删除这一批应用内备份？手机相册不会改变。', 'Permanently delete this backup? Albums will not change.'))) {
@@ -453,11 +513,12 @@ export function mountLibrary(t) {
           await history();
         }
       }));
+      if (!b.archived) actions.append(button('recover-' + b.id, t('找回原图', 'Restore originals'), () => openRecovery(b.id)));
       actions.append(button('detail-' + b.id, b.items ? t('收起明细', 'Hide files') : t('照片去向', 'Show files'), async () => {
         b.items = b.items ? null : (await request('details', { id: b.id })).items;
       }));
-      if (b.checkMissing) actions.append(button('missing-' + b.id, t('核对已删除的副本', 'Check missing copies'), async () => {
-        if (!confirm(t('若目标副本已找不到且原图完整，将原图重新列入待整理。不会删除照片，备份仍保留。继续吗？', 'Requeue intact originals whose copies are missing? No files will be deleted. Backups are kept.'))) return;
+      if (b.checkMissing) actions.append(button('missing-' + b.id, t('核对缺失的目标照片', 'Check missing files'), async () => {
+        if (!confirm(t('若目标照片已找不到且原图完整，将原图重新列入待整理。不会删除照片，备份仍保留。继续吗？', 'Requeue intact originals whose filed photos are missing? No files will be deleted. Backups are kept.'))) return;
         const {count} = await request('releaseMissing', {id: b.id});
         status.textContent = t('已重新列入待整理 ' + count + ' 张。其他冲突仍保留。', count + ' returned to the queue. Other conflicts remain protected.');
         await history();
@@ -492,6 +553,7 @@ export function mountLibrary(t) {
   function go(page) {
     if (!canLeave()) return;
     preview = null;
+    recovery = null;
     view = page;
     status.textContent = '';
     scan = null;
@@ -527,7 +589,7 @@ export function mountLibrary(t) {
       link('sample', t('试用示例', 'Try a demo'), t('用示例照片体验', 'Use sample photos'), 'album', () => { go('manual'); $('#demo').click(); }),
       privacy);
     nav.replaceChildren();
-    const active = manual ? 'manual' : view === 'history' ? 'backup' : 'album';
+    const active = manual ? 'manual' : ['history', 'recovery'].includes(view) ? 'backup' : 'album';
     for (const [key, text, action] of [['album', t('整理', 'Organize'), home],
       ['backup', t('备份', 'Backups'), () => { if (canLeave()) run(history); }], ['manual', t('手动', 'Manual'), () => go('manual')]]) {
       const tab = el('button', text);
@@ -544,6 +606,7 @@ export function mountLibrary(t) {
       if (!scan && !busy) panel.append(button('retry', t('重新读取相册', 'Read albums again'), () => loadScope(true), 'button primary'));
     }
     if (view === 'history') renderHistory();
+    if (view === 'recovery') renderRecovery({ plan: recovery, panel, el, button, t, busy, apply:applyRecovery, history });
     if (view === 'result' && !processing) {
       panel.append(el('h2', preview ? t('分配预览', 'Preview') : reviewing ? t('待确认', 'Review photos')
         : continuous ? t('最近一批', 'Last batch') : t('分配结果', 'Results')));
@@ -614,6 +677,7 @@ export function mountLibrary(t) {
   }
   return { render, busy: () => busy, back() {
     if (!view || window.scrollY > 16) return false;
+    if (view === 'recovery') { run(history); return true; }
     home();
     return true;
   } };

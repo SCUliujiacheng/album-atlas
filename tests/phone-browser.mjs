@@ -34,11 +34,22 @@ try {
     window.filedAll = () => { albums.splice(0,3); };
     window.actions = [];
     const examples = [{id:'x',path:'Pictures/Coast/'},{id:'y',path:'Pictures/Forest/'}];
+    const recovery = {
+      token:'test-preview', id:'1788888800000',
+      rows:['missing','existing','conflict','alternate','unsupported','blocked','moved','damaged'].map((state,i)=>({
+        state, eligible:[0,2,3].includes(i), bytes:1900, image:photos[0],
+        source:'DCIM/Camera/IMG-相机-0000-2026-very-long-filename-'+i+'.jpg',
+        dest:i<2?'DCIM/Camera/IMG-相机-0000-2026-very-long-filename-'+i+'.jpg':'Pictures/Photos Helper 1788888800000/'+i+'-shot.jpg',
+      })),
+    };
     port1.onmessage = ({data}) => {
       const request = JSON.parse(data);
       window.actions.push(request);
       const reply = {
         authorize:{albums}, scan:{albums,hasFiledPhotos:true}, covers:{covers:photos},
+        importBackup:window.badBackup ? {error:'badBackup'} : recovery,
+        recoverLocal:recovery,
+        restoreSelected:{results:[{index:0,state:'restored'},{index:2,state:'changed'}]},
         prepare:request.review ? {offset:0, total:2, refs:[{path:'Pictures/Trip-74/'}],
           loose:[{id:'1',name:'valid.jpg'},{id:'2',name:'broken.jpg'}]} : {
             offset:0,total:4,refs:examples,loose:[
@@ -50,7 +61,8 @@ try {
         thumb: request.id==='2' ? {error:'unreadable'} : {jpeg:photos[request.id==='y'||request.id==='3'?1:0]},
         apply:{ids:['1'],moved:[],applied:1},
         details:{items:[{state:'applied',move:false,source:'Download/photo.jpg',dest:'Pictures/Forest/photo.jpg'}]},
-        history:{batches:[{id:'1788888800000',applied:4,interrupted:0,undone:0,move:false,bytes:600000,count:4}]},
+        history:{batches:request.query === 'absent' ? [] : [{id:'1788888800000',applied:4,interrupted:0,undone:0,
+          move:false,bytes:600000,count:4,match:request.query ? 'Download/<tag>photo.jpg' : ''}]},
         mini:{images:photos},
       }[request.action] || { error:'unexpected' };
       port1.postMessage(JSON.stringify(reply));
@@ -115,6 +127,51 @@ try {
   await page.locator('#tab-backup').click();
   await page.locator('.batch .miniatures img').first().waitFor();
   await check('phone-history');
+  const search = page.locator('#backup-query');
+  await search.fill('absent');
+  await search.press('Enter');
+  await page.getByText('没有找到匹配的备份。').waitFor();
+  await search.fill('  photo ');
+  await search.press('Enter');
+  await page.locator('.backup-match').waitFor();
+  assert.equal(await search.inputValue(),'photo');
+  assert.equal(await page.locator('.backup-match').textContent(),'Download/<tag>photo.jpg');
+  await page.locator('#reset-backups').click();
+  await page.locator('#reset-backups').waitFor({state:'detached'});
+  const writesToGallery=()=>page.evaluate(()=>window.actions.filter(r=>r.action==='restoreSelected'));
+  await page.locator('#import-backup').click();
+  await page.locator('#confirm-recovery:enabled').waitFor();
+  assert.equal(await page.locator('.restore-row input').count(),3);
+  assert.equal(await page.locator('.restore-row img').count(),8);
+  await page.getByText('原图已移动，返回备份可撤回').waitFor();
+  await page.getByText('本机备份受损，请尝试导出的 ZIP').waitFor();
+  assert.equal(await page.locator('.restore-row input:checked').count(),1);
+  await check('phone-recovery');
+  await page.locator('#recover-item-2').check();
+  assert.match(await page.locator('#confirm-recovery').innerText(),/恢复 2 张/);
+  page.once('dialog',d=>d.dismiss());
+  await page.locator('#confirm-recovery').click();
+  assert.deepEqual(await writesToGallery(),[]);
+  assert.equal(await page.locator('.restore-row input:checked').count(),2);
+  page.once('dialog',d=>d.accept());
+  await page.locator('#confirm-recovery').click();
+  await page.getByText('恢复结果',{exact:true}).waitFor();
+  assert.deepEqual(await writesToGallery(),[{action:'restoreSelected',token:'test-preview',indices:[0,2]}]);
+  assert.equal(await page.locator('#confirm-recovery').count(),0);
+  assert.match(await page.locator('.restore-list').innerText(),/文件状态变化/);
+  await check('phone-recovery-done');
+  await page.locator('#close-recovery').click();
+  await page.evaluate(()=>{window.badBackup=true;});
+  await page.locator('#import-backup').click();
+  await page.getByText(/无法验证备份/).waitFor();
+  assert.equal(await page.locator('#confirm-recovery').count(),0);
+  await page.locator('#recover-1788888800000').click();
+  await page.locator('#confirm-recovery:enabled').waitFor();
+  await page.locator('#language').click();
+  await check('phone-recovery-en');
+  await page.locator('#language').click();
+  await page.locator('#close-recovery').click();
+  assert.equal((await writesToGallery()).length,1);
   await page.locator('[id^=detail-]').click();
   await page.locator('.batch-items').waitFor();
   assert.match(await page.locator('.batch-items').textContent(), /Pictures\/Forest\/photo.jpg/);

@@ -7,6 +7,7 @@ test('camera, screenshots and download locations default to sources, with a cons
     assert.equal(defaultRole({path, writable: true}), 'source');
   }
   assert.equal(defaultRole({path: 'Pictures/Camera trips/', writable: true}), 'target');
+  assert.equal(defaultRole({path: 'Pictures/Photos Helper 1797743513779/', writable: true}), 'ignore');
   assert.equal(defaultRole({path: 'Android/media/test/', writable: false}), 'ignore');
 });
 

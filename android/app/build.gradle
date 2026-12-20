@@ -10,8 +10,8 @@ android {
         applicationId 'io.github.sculiujiacheng.albumatlas'
         minSdk 30
         targetSdk 36
-        versionCode 3
-        versionName '1.6.0'
+        versionCode 4
+        versionName '1.7.0'
     }
     buildTypes {
         debug { applicationIdSuffix '.debug' }
@@ -30,3 +30,7 @@ android.sourceSets.main {
     assets.srcDir layout.buildDirectory.dir('generated/web/assets').get().asFile
 }
 tasks.named('preBuild') { dependsOn bundleWeb }
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+}

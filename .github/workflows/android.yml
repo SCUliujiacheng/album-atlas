@@ -63,7 +63,7 @@ jobs:
         working-directory: android
         run: |
           grep -Eq '^distributionSha256Sum=[a-f0-9]{64}$' gradle/wrapper/gradle-wrapper.properties
-          sh ./gradlew --no-daemon --console=plain :app:assembleDebug :app:bundleRelease :app:lintDebug
+          sh ./gradlew --no-daemon --console=plain :app:testDebugUnitTest :app:assembleDebug :app:bundleRelease :app:lintDebug
 
       - name: Check the packaged manifest, model files and unsigned bundle
         shell: python
@@ -94,7 +94,8 @@ jobs:
           if not shards:
               raise SystemExit('The MobileNet manifest has no model shards')
           files = [model, *shards, Path('vendor/tfjs/tf.es2017.min.js'),
-                   Path('src/library.js'), Path('src/library-queue.js'), Path('src/phone.css')]
+                   Path('src/library.js'), Path('src/library-queue.js'), Path('src/phone-results.js'),
+                   Path('src/recovery.js'), Path('src/phone.css')]
           for package, prefix in [(apk, 'assets/site/'), (bundle, 'base/assets/site/')]:
               with ZipFile(package) as archive:
                   if package == bundle and any(

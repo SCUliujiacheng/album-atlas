@@ -91,6 +91,22 @@
 .inspect-photo button { display: block; margin: 0 0 10px auto; }
 .commit-bar { position: sticky; bottom: 66px; background: var(--paper); padding: 9px 0; border-top: 1px solid var(--rule); z-index: 2; }
 #file-picked { width: 100%; font-size: 16px; min-height: 48px; }
+#import-backup, #confirm-recovery { width: 100%; margin-top: 6px; min-height: 48px; font-size: 16px; }
+.restore-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); background: var(--mint); color: var(--red-dark); border-radius: 13px; padding: 14px 4px; margin: 16px 0; }
+.restore-summary div { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 0 5px; }
+.restore-summary div + div { border-left: 1px solid #bddac8; }
+.restore-summary b { font-size: 23px; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.restore-summary small { text-align: center; font-size: 13px; }
+.restore-row { border-top: 1px solid var(--rule); display: flex; gap: 13px; padding: 14px 0; align-items: center; font-size: 14px; line-height: 1.5; }
+label.restore-row { cursor: pointer; }
+.restore-row img { flex: none; width: 48px; height: 48px; object-fit: cover; border-radius: 10px; }
+.backup-search { display: flex; align-items: center; gap: 8px; margin: 18px 0 10px; }
+.backup-search input { flex: 1; min-width: 0; font: inherit; font-size: 16px; border: 1px solid var(--rule); border-radius: 12px; padding: 0 12px; background: white; color: inherit; min-height: 45px; }
+.backup-match { unicode-bidi: isolate; overflow-wrap: anywhere; }
+.restore-row input { flex-shrink: 0; margin: 0; width: 22px; height: 22px; accent-color: var(--red); }
+.restore-row > div { flex: 1; min-width: 0; }
+.restore-row span { display: block; font-size: 13px; color: var(--muted); unicode-bidi: isolate; }
+.restore-row:has(input:checked) strong { color: var(--red-dark); }
 #library .continuous, #library .review-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 #library .review-bar { margin: 18px 0; }
 #library .review-bar button:first-child { background: var(--mint); border-color: transparent; font-weight: 640; flex: 1; }

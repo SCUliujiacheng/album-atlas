@@ -1,4 +1,4 @@
-# 相册罗盘 · photos helper Android 1.6.0 测试版
+# 相册罗盘 · photos helper Android 1.7.0 测试版
 
 适用于 Android 11 及以上。安装包内置工作台、示例和 MobileNet 模型，首次使用即可离线运行。扫描系统媒体库的功能仅在 Android 应用中启用。网页版仍通过文件选择和 ZIP 导出整理副本。
 
@@ -25,9 +25,17 @@
 
 ## 备份边界
 
-每批开始前将受影响的照片复制到应用私有目录，逐个校验文件摘要并持久保存清单。Android 返回的照片数据可能已移除位置信息。校验范围是应用读到的字节。清单记录的状态可用于重启后撤回。应用崩溃或授权改变时，部分文件可能已完成，需查看批次记录。导出的备份 ZIP 包含 originals 目录和 batch.json，供手动恢复，不支持导入 ZIP 自动回滚。应用内记录随卸载丢失。[照片与备份说明](android-privacy.md)
+仅备份本次将要处理的照片。每批最多 30 张，合计至多 2 GiB。分配前写入应用私有目录，逐张核对文件摘要，记录来源、去向和操作状态。系统提供的照片可能已经移除 GPS 信息，校验范围是应用读到的字节。崩溃或权限改变后请先查看批次，部分照片可能已完成。[照片与备份说明](android-privacy.md)
 
-「照片去向」列出原路径、目标路径和操作状态。若应用被系统结束，请先到「备份」检查中断的批次。点击「撤回本次分配」，未完成的写入和已撤回的照片分开计数。若已在系统图库手动删除本次副本，撤回后仍提示冲突，可选「核对已删除的副本」。仅在拥有完整读取权限、找不到副本且原图完整的情况下，才会解除该条分配记录。这个操作不删除任何照片。移动、内容变更和其他冲突请人工核对。
+**想取消分配**，在「备份」中按文件名、相册路径或批次编号搜索，点「照片去向」核对，再选「撤回本次分配」。若目标照片已在图库中删除，可以在撤回后选「核对缺失的目标照片」。仅在拥有完整读取权限、找不到目标且原位置存在内容相同的照片时才会解除该条记录。核对本身不删除照片。
+
+**想补回丢失的照片**，可按以下步骤操作。
+
+1. 有本机备份时，在批次下选「找回原图」。已经卸载重装或释放备份空间时，点「从备份 ZIP 恢复照片」，在系统文件选择器中进入「下载 → PhotosHelper」。选用可信的原始备份包，勿打开来源不明的文件。校验只能发现内容不一致，不能证明来源。
+2. 允许完整照片访问以比较原位置的文件。核对缩略图和路径。仅预选原位缺失的照片。内容相同的文件会跳过。有本机记录且原件仍在移动目标的照片，请直接撤回。重名冲突和不可写的目录需要手动勾选另存至 `Pictures/Photos Helper 批次编号/`。此类恢复相册默认不参与分配。
+3. 确认后再次核对备份和位置，仅写入新增文件。恢复不删除目标相册里的照片，也没有自动撤回。清除数据或卸载会丢失本机撤回记录。重新导入 ZIP 不会恢复旧记录，也不会根据 ZIP 中的编号操控图库。若已重装，移动过的照片可能同时保留在两处。
+
+原位补回只支持主存储上的 DCIM、Pictures 和 Download。需要系统能识别的 JPEG、PNG、WebP、GIF、BMP、HEIC、HEIF 或 AVIF，且格式与扩展名相符。部分机型支持的格式更少。单个本机备份文件损坏时，仍可选择其余完好的照片。外部 ZIP 必须通过整包校验。旧包过大、路径不兼容或格式不支持时，保留原件，可在电脑上核对 `batch.json` 和 `originals/`。导出的文件未加密。建议另存到可信的独立存储，避免手机丢失时一并遗失。
 
 确认整理结果后，可点「导出备份」。在仍有已分配照片的完整批次中，再选「释放备份空间」，应用会核对导出的 ZIP 及其每张照片，然后才清理应用内的原图副本。操作清单仍会保留，撤回仍需满足文件未更改等条件。请保管好 ZIP。导出 ZIP 也会占用设备存储。若文件已丢失或损坏，重新导出后再清理。
 
@@ -37,7 +45,9 @@ Preview suggestions processes just one page, even when continuous filing was sel
 
 Select camera, screenshots and downloads or adjust sources by folder. Choose up to 24 destination albums. Each needs readable example photos. Keep originals is the default. Enable processing all photos for longer copy runs. Keep the app in the foreground. Each group of up to 30 has its own backup. Stop waits for any active write. Move mode requires Android permission per batch and copies photos outside DCIM and Pictures.
 
-Review uncertain or unreadable photos later, even after restarting. Requeue returns them to the unfiled list. Check Show files before undo. Edited or inaccessible items stay protected. If a copy was deleted outside the app, Check missing copies can release its intact source for re-filing with full photo access. Free space verifies the exported ZIP and removes private backup images while retaining the local record. Keep the archive in a safe place. Uninstalling clears records. ZIP recovery is manual and location metadata may be missing.
+Review uncertain or unreadable photos later, even after restarting. Requeue returns them to the unfiled list. Search by name, path or batch ID. Check Show files before Undo batch. Edited or inaccessible items stay protected. Check missing files can release intact sources whose destinations were deleted. Free space requires enough temporary room to verify the exported ZIP before removing private copies.
+
+Restore originals opens a local backup. After reinstalling, use Restore from backup ZIP and select a trusted archive in Downloads/PhotosHelper. Allow full photo access. Only missing originals are preselected. Conflicts can be saved in a separate album. Recovery adds files without undoing earlier changes or recreating records. Uninstalling removes private backups and undo records. Each archive contains unencrypted photo data and original paths. Keep a separate copy. Android may redact GPS information. Allow space for a temporary archive plus the selected files. The limit is 30 photos totaling 2 GiB per batch. Keep incompatible archives for manual extraction.
 
 ## Build and verify
 

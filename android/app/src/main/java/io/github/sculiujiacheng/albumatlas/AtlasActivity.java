@@ -110,6 +110,10 @@ public final class AtlasActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int code, Intent result) {
         super.onActivityResult(request, code, result);
+        if (request == LibraryChannel.PICK_BACKUP) {
+            if (library != null) library.selectedBackup(code == RESULT_OK && result != null ? result.getData() : null);
+            return;
+        }
         if (request == LibraryChannel.WRITE && library != null) {
             library.resumeWrite(code == RESULT_OK);
             return;

@@ -20,6 +20,7 @@ import static io.github.sculiujiacheng.albumatlas.LibraryStore.*;
 
 /** Original bytes and a write-ahead manifest live in noBackupFilesDir, never the gallery. */
 final class BackupStore {
+    private final Context context;
     private final ContentResolver resolver;
     private final File root;
     private final String appId;
@@ -30,6 +31,7 @@ final class BackupStore {
     private static final String PROCESS_STAGE = STAGING_PREFIX + UUID.randomUUID() + "-";
 
     BackupStore(Context context, TargetGuard targets) {
+        this.context = context;
         this.targets = targets;
         resolver = context.getContentResolver();
         appId = context.getPackageName();
@@ -119,6 +121,41 @@ final class BackupStore {
         return "applied".equals(state) || "writing".equals(state) || "deleting".equals(state);
     }
 
+    // Only a matching journal on this device can vouch for a live move.
+    // Never follow a MediaStore id from a user-selected ZIP.
+    String movedLocation(String id, int index, BackupArchive.Item item) throws Exception {
+        if (!journal(id).getBaseFile().exists()) return null;
+        JSONObject row = load(id).getJSONArray("rows").optJSONObject(index);
+        if (row == null || !active(row) || !row.optBoolean("move") ||
+                !item.folder.equals(row.getString("path")) || !item.name.equals(row.getString("name")) ||
+                !item.hash.equals(row.getString("sha256"))) return null;
+        Uri uri = original(row);
+        Photo photo = find(resolver, uri);
+        if (photo == null || photo.size != item.size || !photo.path.equals(row.getString("target")) ||
+                !photo.name.equals(row.optString("outputName", item.name)) || !item.hash.equals(digest(uri))) return null;
+        return photo.path + photo.name;
+    }
+
+    // Mark a restored source as filed only when the matching local copy is
+    // still intact. No external identifiers or undo actions are imported.
+    void rememberSource(String id, int index, BackupArchive.Item item, Photo source) throws Exception {
+        if (!journal(id).getBaseFile().exists() || !item.folder.equals(source.path)
+                || !item.name.equals(source.name)) return;
+        JSONObject batch = load(id);
+        JSONObject row = batch.getJSONArray("rows").optJSONObject(index);
+        if (row == null || !"applied".equals(row.optString("state")) || row.optBoolean("move") ||
+                !item.folder.equals(row.getString("path")) || !item.name.equals(row.getString("name")) ||
+                !item.hash.equals(row.getString("sha256"))) return;
+        Uri uri = ContentUris.withAppendedId(IMAGES, row.getLong("output"));
+        Photo output = find(resolver, uri);
+        if (output != null && output.path.equals(row.getString("target")) &&
+                output.name.equals(row.optString("outputName", item.name)) &&
+                item.hash.equals(digest(uri)) && item.hash.equals(digest(source.uri()))) {
+            row.put("restoredStamp", source.stamp());
+            save(batch);
+        }
+    }
+
     void collect(Set<String> filed, Set<Long> generated) throws Exception {
         for (String id : ids()) {
             JSONArray rows = load(id).getJSONArray("rows");
@@ -126,6 +163,7 @@ final class BackupStore {
                 JSONObject row = rows.getJSONObject(i);
                 if (!active(row)) continue;
                 filed.add(row.getString("stamp"));
+                if (row.has("restoredStamp")) filed.add(row.getString("restoredStamp"));
                 if (row.has("output")) generated.add(row.getLong("output"));
             }
         }
@@ -178,11 +216,26 @@ final class BackupStore {
         return new JSONObject().put("images", images);
     }
 
-    JSONObject history() throws Exception {
+    JSONObject history() throws Exception { return history(""); }
+
+    JSONObject history(String filter) throws Exception {
+        String query = filter.trim().toLowerCase(Locale.ROOT);
         JSONArray batches = new JSONArray();
         for (String id : ids()) {
             try {
-                JSONObject item = summary(load(id));
+                JSONObject batch = load(id);
+                JSONObject item = summary(batch);
+                if (!query.isEmpty() && !id.contains(query)) {
+                    JSONArray files = batch.getJSONArray("rows");
+                    for (int i = 0; i < files.length(); i++) {
+                        JSONObject row = files.getJSONObject(i);
+                        String source = row.getString("path") + row.getString("name");
+                        String target = row.getString("target") + row.optString("outputName", row.getString("name"));
+                        if (source.toLowerCase(Locale.ROOT).contains(query)) { item.put("match", source); break; }
+                        if (target.toLowerCase(Locale.ROOT).contains(query)) { item.put("match", target); break; }
+                    }
+                    if (!item.has("match")) continue;
+                }
                 item.remove("ids");
                 item.remove("moved");
                 batches.put(item);
@@ -227,6 +280,11 @@ final class BackupStore {
 
     private static File photoFile(File dir, int i) { return new File(dir, i + ".bin"); }
 
+    InputStream snapshot(String id, int index) throws IOException {
+        if (index < 0 || index >= BackupArchive.MAX_PHOTOS) throw new IOException("badBackup");
+        return new FileInputStream(photoFile(directory(id), index));
+    }
+
     private static void removeFiles(File dir, int count) throws IOException {
         for (int i = 0; i < count; i++) {
             File part = photoFile(dir, i);
@@ -259,7 +317,11 @@ final class BackupStore {
         JSONObject batch = new JSONObject().put("id", id).put("rows", rows).put("move", move);
         try {
             long bytes = 0;
-            for (int i = 0; i < rows.length(); i++) bytes += rows.getJSONObject(i).getLong("size");
+            for (int i = 0; i < rows.length(); i++) {
+                long size = rows.getJSONObject(i).getLong("size");
+                if (size < 1 || size > BackupArchive.MAX_BYTES - bytes) throw new IOException("batchLimit");
+                bytes += size;
+            }
             if (dir.getUsableSpace() < bytes * 2 + 32L * 1024 * 1024) throw new IOException("space");
             for (int i = 0; i < rows.length(); i++) {
                 JSONObject row = rows.getJSONObject(i);
@@ -275,6 +337,9 @@ final class BackupStore {
                     }
                 }
             }
+            // Refuse to start a filing that would invalidate the entire portable backup.
+            try { RecoveryInput.manifestItems(batch); }
+            catch (Exception incompatible) { throw new IOException("backupNames", incompatible); }
             save(batch, new AtomicFile(new File(dir, "batch.json")));
             // Both names live on the same private volume. The rename publishes
             // the complete, verified set before any external write is possible.
@@ -323,11 +388,11 @@ final class BackupStore {
             if (!row.getString("sha256").equals(digest(uri))) throw new IOException("verify");
             values.clear();
             values.put(IS_PENDING, 0);
-            if (resolver.update(uri, values, null, null) != 1) throw new IOException("write");
+            if (resolver.update(uri, values, IS_PENDING + "=1", null) != 1) throw new IOException("write");
             published = true;
         } finally {
             if (!published) {
-                resolver.delete(uri, null, null);
+                if (resolver.delete(uri, IS_PENDING + "=1", null) != 1) throw new IOException("write");
                 row.remove("output");
                 row.put("state", "failed");
                 save(batch);
@@ -388,6 +453,21 @@ final class BackupStore {
         }
     }
 
+    // A user may restore a missing original from backup between two undo attempts.
+    // A fresh id is only evidence that the source is safe, never a deletion target.
+    private boolean hasIntactSource(JSONObject row, Uri output) throws Exception {
+        String folder = row.getString("path"), name = row.getString("name");
+        try (android.database.Cursor matches = resolver.query(IMAGES, new String[]{_ID},
+                RELATIVE_PATH + "=? AND " + DISPLAY_NAME + "=? AND " + IS_PENDING + "=0",
+                new String[]{folder, name}, null)) {
+            if (matches == null || matches.getCount() != 1 || !matches.moveToFirst()) return false;
+            Uri source = ContentUris.withAppendedId(IMAGES, matches.getLong(0));
+            Photo kept = find(resolver, source);
+            return !source.equals(output) && kept != null && kept.path.equals(folder) && kept.name.equals(name)
+                    && kept.size == row.getLong("size") && row.getString("sha256").equals(digest(source));
+        }
+    }
+
     JSONObject undo(JSONObject batch) throws Exception {
         JSONArray rows = batch.getJSONArray("rows");
         for (int i = 0; i < rows.length(); i++) {
@@ -439,10 +519,7 @@ final class BackupStore {
                                     || !restored.name.equals(row.getString("name")) || !sha.equals(digest(uri))) continue;
                         } else {
                             // A deleted, edited, or moved original must never cause loss of the last good copy.
-                            Uri source = original(row);
-                            Photo kept = find(resolver, source);
-                            if (kept == null || !kept.path.equals(row.getString("path"))
-                                    || !kept.name.equals(row.getString("name")) || !sha.equals(digest(source))) continue;
+                            if (!hasIntactSource(row, uri)) continue;
                             row.put("state", "deleting");
                             save(batch);
                             if (resolver.delete(uri, null, null) != 1) continue;
@@ -470,13 +547,10 @@ final class BackupStore {
         int count = 0;
         for (int i = 0; i < rows.length(); i++) {
             JSONObject row = rows.getJSONObject(i);
-            if (row.getBoolean("move") || !"applied".equals(row.optString("state"))) continue;
+            if (!"applied".equals(row.optString("state"))) continue;
             Uri output = ContentUris.withAppendedId(IMAGES, row.getLong("output"));
             if (find(resolver, output) != null) continue;
-            Uri input = original(row);
-            Photo current = find(resolver, input);
-            if (current == null || !current.stamp().equals(row.getString("stamp"))
-                    || !row.getString("sha256").equals(digest(input))) continue;
+            if (!hasIntactSource(row, output)) continue;
             row.put("state", "released");
             count++;
         }
@@ -494,11 +568,13 @@ final class BackupStore {
         values.put(IS_PENDING, 1);
         Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
         if (uri == null) throw new IOException("write");
+        boolean published = false;
         try {
             try (ZipOutputStream zip = new ZipOutputStream(resolver.openOutputStream(uri))) {
                 zip.setLevel(0);
                 zip.putNextEntry(new ZipEntry("batch.json"));
                 JSONObject portable = new JSONObject(batch.toString());
+                portable.put("format", "photos-helper-backup-v1");
                 portable.remove("exportId");
                 portable.remove("exportHash");
                 zip.write(portable.toString(2).getBytes(StandardCharsets.UTF_8));
@@ -516,12 +592,14 @@ final class BackupStore {
             }
             values.clear();
             values.put(IS_PENDING, 0);
-            if (resolver.update(uri, values, null, null) != 1) throw new IOException("write");
-            batch.put("exportId", ContentUris.parseId(uri)).put("exportHash", digest(uri));
+            String hash = digest(uri);
+            if (resolver.update(uri, values, IS_PENDING + "=1", null) != 1) throw new IOException("write");
+            published = true;
+            batch.put("exportId", ContentUris.parseId(uri)).put("exportHash", hash);
             save(batch);
             return new JSONObject().put("id", id);
         } catch (Exception error) {
-            resolver.delete(uri, null, null);
+            if (!published) resolver.delete(uri, IS_PENDING + "=1", null);
             throw error;
         }
     }
@@ -533,22 +611,22 @@ final class BackupStore {
         // Require the same accessible ZIP and verify every entry against the
         // durable hashes. Never follow a path supplied by the archive.
         JSONArray rows = batch.getJSONArray("rows");
-        try {
-            if (!batch.getString("exportHash").equals(digest(uri))) throw new IOException("archive");
-            try (ZipInputStream zip = new ZipInputStream(resolver.openInputStream(uri))) {
-                ZipEntry manifest = zip.getNextEntry();
-                if (manifest == null || !"batch.json".equals(manifest.getName())) throw new IOException("archive");
-                zip.closeEntry();
-                for (int i = 0; i < rows.length(); i++) {
-                    JSONObject row = rows.getJSONObject(i);
-                    ZipEntry photo = zip.getNextEntry();
-                    if (photo == null || !photo.getName().startsWith("originals/" + i + "-")
-                            || !row.getString("sha256").equals(transfer(zip, null))) throw new IOException("archive");
-                    zip.closeEntry();
+        try (RecoveryInput input = new RecoveryInput(context, this)) {
+            input.verify(uri, null);
+            if (!id.equals(input.id) || !batch.getString("exportHash").equals(input.fingerprint)
+                    || input.items.size() != rows.length()) throw new IOException("archive");
+            for (int i = 0; i < rows.length(); i++) {
+                JSONObject row = rows.getJSONObject(i);
+                BackupArchive.Item item = input.items.get(i);
+                if (!item.hash.equals(row.getString("sha256")) || !item.name.equals(row.getString("name"))
+                        || !item.folder.equals(row.getString("path")) || item.size != row.getLong("size")) {
+                    throw new IOException("archive");
                 }
-                if (zip.getNextEntry() != null) throw new IOException("archive");
             }
-        } catch (Exception invalid) { throw new IOException("archive", invalid); }
+        } catch (Exception invalid) {
+            if ("restoreSpace".equals(invalid.getMessage())) throw new IOException("archiveSpace");
+            throw new IOException("archive", invalid);
+        }
         batch.put("archived", true);
         save(batch);
         removeFiles(directory(id), rows.length());

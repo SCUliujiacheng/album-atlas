@@ -2,6 +2,8 @@ package io.github.sculiujiacheng.albumatlas;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
 import android.content.IntentSender;
 import android.content.pm.PackageManager;
 import android.net.Uri;
@@ -15,9 +17,12 @@ import java.util.concurrent.Executors;
 
 /** Narrow, origin-bound API. No filesystem or arbitrary URI operations are exposed. */
 final class LibraryChannel {
-    static final int READ = 401, WRITE = 402;
+    static final int READ = 401, WRITE = 402, PICK_BACKUP = 403;
     private final Activity owner;
     private final LibraryStore store;
+    private final RecoveryStore recovery;
+    private JSONObject pendingRecovery;
+    private boolean picking;
     private final WebMessagePort port;
     private static final ExecutorService io = Executors.newSingleThreadExecutor();
     private boolean closed, busy;
@@ -27,6 +32,12 @@ final class LibraryChannel {
     LibraryChannel(Activity activity, WebView view) {
         owner = activity;
         store = new LibraryStore(owner.getApplicationContext());
+        recovery = new RecoveryStore(owner.getApplicationContext(), store.backups);
+        android.content.Context app = owner.getApplicationContext();
+        io.execute(() -> {
+            RecoveryInput.clearCache(app);
+            recovery.cleanInterruptedWrite();
+        });
         WebMessagePort[] ports = view.createWebMessageChannel();
         port = ports[0];
         port.setWebMessageCallback(new WebMessagePort.WebMessageCallback() {
@@ -35,7 +46,9 @@ final class LibraryChannel {
                 busy = true;
                 try {
                     JSONObject request = new JSONObject(message.getData());
-                    if ("authorize".equals(request.getString("action"))) {
+                    String action = request.getString("action");
+                    if ("importBackup".equals(action) || "recoverLocal".equals(action)) pendingRecovery = request;
+                    if ("authorize".equals(action) || pendingRecovery != null) {
                         String[] permissions = Build.VERSION.SDK_INT >= 34
                                 ? new String[]{Manifest.permission.READ_MEDIA_IMAGES,
                                     Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED}
@@ -43,7 +56,10 @@ final class LibraryChannel {
                         if (has(readPermission())) resumeScan();
                         else owner.requestPermissions(permissions, READ);
                     } else submit(request);
-                } catch (Exception invalid) { fail("request"); }
+                } catch (Exception invalid) {
+                    pendingRecovery = null;
+                    fail("request");
+                }
             }
         });
         view.postWebMessage(new WebMessage("atlas-library-v1", new WebMessagePort[]{ports[1]}),
@@ -60,7 +76,34 @@ final class LibraryChannel {
     }
 
     void resumeScan() {
-        if (!closed) submit(new JSONObject());
+        if (closed) return;
+        JSONObject request = pendingRecovery;
+        pendingRecovery = null;
+        if (request == null) { submit(new JSONObject()); return; }
+        if (!has(readPermission())) { fail("restoreAccess"); return; }
+        if ("recoverLocal".equals(request.optString("action"))) { submit(request); return; }
+        Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("application/zip").putExtra(Intent.EXTRA_LOCAL_ONLY, true);
+        try {
+            picking = true;
+            owner.startActivityForResult(pick, PICK_BACKUP);
+        } catch (ActivityNotFoundException | SecurityException error) {
+            picking = false;
+            fail("picker");
+        }
+    }
+
+    void selectedBackup(Uri uri) {
+        if (closed || !picking) return;
+        picking = false;
+        if (uri == null) { fail("cancelled"); return; }
+        if (!"content".equals(uri.getScheme())) { fail("badBackup"); return; }
+        io.execute(() -> {
+            try {
+                if (!has(readPermission())) throw new java.io.IOException("restoreAccess");
+                reply(recovery.preview(uri, null));
+            } catch (Exception error) { fail(error.getMessage()); }
+        });
     }
 
     private void submit(JSONObject request) {
@@ -81,7 +124,13 @@ final class LibraryChannel {
                     case "defer": reply(store.defer(request.getJSONArray("ids"))); return;
                     case "resetReview": reply(store.resetReview(request.getJSONObject("roles"))); return;
                     case "thumb": reply(store.thumbnail(request.getString("id"))); return;
-                    case "history": reply(backups.history()); return;
+                    case "history": reply(backups.history(request.optString("query", ""))); return;
+                    case "recoverLocal":
+                        if (!has(readPermission())) { fail("restoreAccess"); return; }
+                        reply(recovery.preview(null, request.getString("id"))); return;
+                    case "restoreSelected":
+                        if (!has(readPermission())) { fail("restoreAccess"); return; }
+                        reply(recovery.restore(request.getString("token"), request.getJSONArray("indices"))); return;
                     case "details": reply(backups.details(request.getString("id"))); return;
                     case "releaseMissing":
                         if (!has(readPermission())) { fail("fullAccess"); return; }
