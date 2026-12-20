@@ -1,4 +1,4 @@
-# 相册罗盘 · photos helper Android 1.5.0 测试版
+# 相册罗盘 · photos helper Android 1.6.0 测试版
 
 适用于 Android 11 及以上。安装包内置工作台、示例和 MobileNet 模型，首次使用即可离线运行。扫描系统媒体库的功能仅在 Android 应用中启用。网页版仍通过文件选择和 ZIP 导出整理副本。
 
@@ -12,6 +12,10 @@
 6. 「手动」保留了参考照片、探索分组、去重、裁剪对照、草稿和 ZIP 导出。示例不会自动写入系统相册。
 
 ## 日常使用
+
+**先检查再写入。** 在「一键智能分配」下点「先看分配建议」。只预选匹配明确的照片。点缩略图可以对照最相似的样片，点「相似，待核对」旁的加号可以选中该建议，或用下拉框改选相册。检查底部的复制、移动张数后再确认。未选中的照片保留原状态。预览不会自动写入或连续执行，翻页、返回和关闭都会丢弃本页还未执行的选择。待确认列表旁也可点「查看建议」，模型不可用时仍可直接手选。
+
+**一键分配的取舍。** 手机会同时比较相册整体和最近的样片。两本相册很相似、没有合适目标或现有样片不足以代表整个相册时，仍可能分错。已提高自动分配门槛，更多照片留给你决定。[四组独立样片测试](model-evaluation.md#android-filing-and-preview)
 
 相册较多时展开「散图来源」，按路径查找，也可先点「取消所有目标」，再选这次要用的相册。每次最多 24 个目标。新加的相册不会在本轮中途参与识别。目标样片损坏时需检查对应相册或把它设为忽略。
 
@@ -28,6 +32,8 @@
 确认整理结果后，可点「导出备份」。在仍有已分配照片的完整批次中，再选「释放备份空间」，应用会核对导出的 ZIP 及其每张照片，然后才清理应用内的原图副本。操作清单仍会保留，撤回仍需满足文件未更改等条件。请保管好 ZIP。导出 ZIP 也会占用设备存储。若文件已丢失或损坏，重新导出后再清理。
 
 ## Daily use and recovery
+
+Preview suggestions processes just one page, even when continuous filing was selected. Inspect a thumbnail to compare it with the closest existing example. Use the plus button for a similar image, choose another album or clear the selection. Only the confirmation button backs up and files selected photos. Unselected photos retain their previous state. Choices are temporary and local to this page. Suggestions is also available beside Review. Direct manual review works without the model.
 
 Select camera, screenshots and downloads or adjust sources by folder. Choose up to 24 destination albums. Each needs readable example photos. Keep originals is the default. Enable processing all photos for longer copy runs. Keep the app in the foreground. Each group of up to 30 has its own backup. Stop waits for any active write. Move mode requires Android permission per batch and copies photos outside DCIM and Pictures.
 
@@ -63,6 +69,8 @@ Use a clean Android 15 x86_64 virtual device. Copy only the included demonstrati
 | Download | shore-03.jpg and a renamed copy of shore-01.jpg |
 
 Verify denial and retry, album scope changes, both filing modes, rejecting the Android write prompt, undo after process restart and export of a backup. Compare exported bytes with the source fixtures. Change one destination copy before undo to exercise conflict protection. The deliberately repeated photos check routing and integrity. They do not measure general model accuracy.
+
+For preview, select a source with at least 31 test images. Enable continuous copy and choose Preview suggestions. Check the gallery and batch history are unchanged on both pages without confirmation. Clear the second page, assign one photo manually and confirm. Expect one new file matching the original and one backup row. Undo and compare the names and hashes of all fixture files.
 
 For a separate multi-batch test, start an empty disposable AVD named AtlasQA, set ANDROID_SERIAL to that emulator, put adb on PATH or set ADB, and run `node tests/seed-emulator.mjs` from the repository root. It refuses non-emulator serials, unexpected AVD names or nonempty fixture folders. Wait for MediaStore to list 64 source images and 2 references. One source is deliberately broken. Enable continuous filing. Check that filed and deferred counts add up to 64, the broken image is marked unreadable, and all deferred images are still available after a process restart. Undo all writes and compare the image paths and hashes against the printed fixture directory. Repeat with an interruption during writing. In a fresh test, edit an exported ZIP before freeing space and verify that backup files are retained.
 

@@ -71,6 +71,26 @@
 .album-row select { max-width: 43%; border: 1px solid #b1b9b2; background: var(--sheet); border-radius: 8px; padding: 5px; }
 .album-row img { width: 52px; height: 52px; object-fit: cover; border-radius: 6px; }
 #library #file-now { margin: 18px 0 4px; }
+#library #preview-plan { width: 100%; min-height: 48px; margin: 6px 0; font-size: 16px; }
+#library .preview-tools { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.preview-tools strong { font-variant-numeric: tabular-nums; font-size: 15px; color: var(--muted); }
+#library .photo-row { padding: 14px 0; gap: 14px; }
+.photo-row .inspect, .photo-row > svg { background: #edf0ec; border-radius: 12px; width: min(27vw, 116px); aspect-ratio: 1; border: none; padding: 0; flex-shrink: 0; }
+.photo-row .inspect img { display: block; width: 100%; height: 100%; aspect-ratio: 1; object-fit: cover; border-radius: inherit; }
+.photo-row > svg { height: auto; padding: 7%; color: #768277; }
+.photo-meta { flex: 1; min-width: 0; }
+.photo-name { display: block; font-size: 14px; font-weight: 640; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.photo-meta strong { display: block; max-width: none; color: var(--red-dark); margin-top: 6px; }
+#library .photo-meta small { margin: 5px 0; line-height: 1.45; font-size: 13px; }
+#library .photo-meta .match-strong { color: var(--red); }
+.photo-meta select { width: 100%; max-width: none; background: transparent; font-size: 15px; padding: 6px; border-color: #cdd4ce; }
+.suggest-album { border: 0; background: transparent; min-height: 44px; padding: 4px 0; text-align: left; font-size: 13px; color: var(--red-dark); font-weight: 600; }
+.inspect-photo { padding: 14px; border: none; border-radius: 16px; }
+.inspect-photo img { width: 100%; max-height: 31dvh; object-fit: contain; border-radius: 9px; display: block; }
+.inspect-photo p { overflow-wrap: anywhere; margin: 7px 0 13px; font-size: 14px; line-height: 1.4; }
+.inspect-photo button { display: block; margin: 0 0 10px auto; }
+.commit-bar { position: sticky; bottom: 66px; background: var(--paper); padding: 9px 0; border-top: 1px solid var(--rule); z-index: 2; }
+#file-picked { width: 100%; font-size: 16px; min-height: 48px; }
 #library .continuous, #library .review-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 #library .review-bar { margin: 18px 0; }
 #library .review-bar button:first-child { background: var(--mint); border-color: transparent; font-weight: 640; flex: 1; }

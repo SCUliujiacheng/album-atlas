@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fileQueue, matchLibrary, reviewPage, scopeCounts } from '../src/library-queue.js';
+import { fileQueue, filingTarget, matchLibrary, reviewPage, scopeCounts } from '../src/library-queue.js';
 
 const refs = ['City', 'Forest'].map(path => ({path, id: path}));
 const loose = Array.from({length:64}, (_,n) => ({id:String(n), name:'source-'+n, path:'DCIM/Camera/'}));
@@ -33,7 +33,7 @@ function fixture(options={}) {
     if (id === options.errorAt) throw Error('preview');
     return { vector:id==='City' ? [1,0] : Number(id)%5===0 ? [1,1] : [0,1], thumb:'jpeg'};
   };
-  const run = () => fileQueue({request, read, continuous:true, progress(){},saving(){},stopped:()=>stop});
+  const run = (opts = {}) => fileQueue({request, read, continuous:true, progress(){},saving(){},stopped:()=>stop, ...opts});
   return {run, reads, writes, deferred, events};
 }
 
@@ -46,6 +46,48 @@ test('64 inputs are each accounted for once, including unreadable photos, ties a
   assert.ok(f.deferred.includes('11') && f.deferred.includes('8'));
   assert.deepEqual([...f.writes.flat(),...f.deferred].sort(),loose.map(x=>x.id).sort());
   assert.deepEqual(f.events, ['prepare','apply','defer','next','apply','defer','next','apply','defer']);
+});
+
+test('preview in continuous and move mode never writes, defers, or advances without an explicit request', async () => {
+  const f = fixture();
+  const first = await f.run({ preview:true, move:true });
+  assert.deepEqual(f.events,['prepare']);
+  assert.deepEqual([first.results.length,first.offset,first.more,first.total],[30,0,34,64]);
+  assert.ok(first.results.every(r => !r.target && !r.applied));
+  assert.equal(first.results[1].choice,'Forest');
+  assert.equal(first.results[0].choice,'');
+  assert.equal(first.results[0].alternative,'Forest');
+  assert.equal(first.results[11].choice,'');
+  const second = await f.run({ preview:true, next:true, previousExamples:first.examples });
+  assert.equal(second.offset,30);
+  assert.equal(f.reads.length,62);
+  const fresh = fixture();
+  await fresh.run({preview:true, previousExamples:first.examples});
+  assert.equal(fresh.reads.length,32);
+  assert.deepEqual(f.events,['prepare','next']);
+  await assert.rejects(f.run({review:true}), /scope/);
+  assert.deepEqual(f.writes,[]);
+});
+
+test('only strong matches pass the phone gate and rejection by the original classifier always wins', () => {
+  const edge = {albumId:'City', nearest:0.65, margin:0.12};
+  assert.equal(filingTarget(edge),'City');
+  for (const match of [{...edge,nearest:0.64},{...edge,margin:0.11}]) {
+    assert.equal(filingTarget(match),null);
+    assert.equal(filingTarget(match,true),'City');
+  }
+  assert.equal(filingTarget({...edge,albumId:null}),null);
+  assert.equal(filingTarget({...edge,nearest:NaN}),null);
+  assert.equal(filingTarget({...edge,nearest:0.57},true),null);
+});
+
+test('comparison thumbnail belongs to the nearest example of the winning album', async () => {
+  const plan={refs:[{id:'1',path:'Lake'},{id:'2',path:'Lake'},{id:'3',path:'Hill'}],loose:[{id:'4'}]};
+  const vectors=[[0.5,0.6,0],[1,0,0],[0,0,1],[1,0,0]];
+  const [row]=await matchLibrary(plan,async item=>({vector:vectors[+item.id-1],thumb:'photo-'+item.id}),()=>{});
+  assert.equal(row.target,'Lake');
+  assert.equal(row.example,'photo-2');
+  assert.equal(row.strength,'strong');
 });
 
 test('stop at the last inference cancels the whole uncommitted page', async () => {

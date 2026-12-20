@@ -32,13 +32,22 @@ try {
       albums.push(...Array.from({length: 80}, (_,i)=>({path:'Pictures/Trip-'+i+'/', count:33, writable:true})));
     };
     window.filedAll = () => { albums.splice(0,3); };
+    window.actions = [];
+    const examples = [{id:'x',path:'Pictures/Coast/'},{id:'y',path:'Pictures/Forest/'}];
     port1.onmessage = ({data}) => {
       const request = JSON.parse(data);
+      window.actions.push(request);
       const reply = {
         authorize:{albums}, scan:{albums,hasFiledPhotos:true}, covers:{covers:photos},
         prepare:request.review ? {offset:0, total:2, refs:[{path:'Pictures/Trip-74/'}],
-          loose:[{id:'1',name:'valid.jpg'},{id:'2',name:'broken.jpg'}]} : {error:'unexpected'},
-        thumb: request.id==='2' ? {error:'unreadable'} : {jpeg:photos[0]},
+          loose:[{id:'1',name:'valid.jpg'},{id:'2',name:'broken.jpg'}]} : {
+            offset:0,total:4,refs:examples,loose:[
+              {id:'1',name:'long-photo-name-summer-2026-very-long-name.jpg',path:'DCIM/Camera/'},
+              {id:'2',name:'broken.jpg',path:'DCIM/Camera/'},
+              {id:'3',name:'download.jpg',path:'Download/'},
+            ]},
+        next:{offset:3,total:4,refs:examples,loose:[{id:'4',name:'next.jpg',path:'DCIM/Camera/'}]},
+        thumb: request.id==='2' ? {error:'unreadable'} : {jpeg:photos[request.id==='y'||request.id==='3'?1:0]},
         apply:{ids:['1'],moved:[],applied:1},
         details:{items:[{state:'applied',move:false,source:'Download/photo.jpg',dest:'Pictures/Forest/photo.jpg'}]},
         history:{batches:[{id:'1788888800000',applied:4,interrupted:0,undone:0,move:false,bytes:600000,count:4}]},
@@ -66,6 +75,38 @@ try {
   assert.match(await page.locator('.scope-count').textContent(), /6 张散图 · 3 个目标相册/);
   assert.equal(await page.locator('#file-copy').getAttribute('aria-pressed'), 'true');
   await check('phone-scope');
+  await page.locator('#preview-plan').click();
+  await page.locator('#file-picked:enabled').waitFor();
+  const writes = () => page.evaluate(()=>window.actions.filter(r=>['apply','defer','resetReview'].includes(r.action)));
+  assert.deepEqual(await writes(),[]);
+  assert.equal(await page.locator('.photo-row select').count(),2);
+  assert.equal(await page.locator('.photo-row select').first().inputValue(),'Pictures/Coast/');
+  assert.equal(await page.locator('.photo-row select').last().inputValue(),'Pictures/Forest/');
+  await check('phone-preview');
+  await page.locator('.inspect').first().click();
+  assert.equal(await page.locator('.inspect-photo img').count(),2);
+  assert.match(await page.locator('.inspect-photo').innerText(),/最相似的样片 · Coast/);
+  await check('phone-inspect');
+  await page.evaluate(()=>window.atlasBack());
+  await page.locator('#next-batch').click();
+  await page.getByText('next.jpg').waitFor();
+  assert.deepEqual(await writes(),[]);
+  await page.locator('#rescan').click();
+  await page.locator('#file-move').click();
+  await page.locator('#preview-plan').click();
+  await page.locator('#file-picked:enabled').waitFor();
+  assert.match(await page.locator('#file-picked').textContent(),/移动 1 张、复制 1 张/);
+  await page.locator('#clear-picks').click();
+  assert.ok(await page.locator('#file-picked').isDisabled());
+  await page.locator('.photo-row select').first().selectOption('Pictures/Forest/');
+  page.once('dialog', d => d.dismiss());
+  await page.locator('#tab-backup').click();
+  assert.equal(await page.locator('.photo-row select').first().inputValue(),'Pictures/Forest/');
+  assert.deepEqual(await writes(),[]);
+  await page.locator('#file-picked').click();
+  await page.getByText('手动分配完成，共 1 张。').waitFor();
+  assert.deepEqual(await writes(),[{action:'apply',items:[{id:'1',target:'Pictures/Forest/'}],move:true}]);
+  await page.locator('#rescan').click();
   await page.locator('#library summary').click();
   await page.locator('.album-row select').first().selectOption('ignore');
   assert.match(await page.locator('.scope-count').textContent(), /4 张散图/);
@@ -106,6 +147,11 @@ try {
   await page.locator('#file-copy').click();
   assert.ok(!await page.locator('#all-batches').isChecked());
   await check('phone-queue');
+  await page.locator('#suggest-review').click();
+  await page.locator('#file-picked:enabled').waitFor();
+  assert.match(await page.locator('#library').innerText(),/Others stay in review/);
+  assert.equal((await writes()).length,1);
+  await page.locator('#rescan').click();
   await page.locator('#review-photos').click();
   await page.getByText('Unreadable', {exact:true}).waitFor();
   assert.equal(await page.locator('.album-row select').count(),1);
@@ -121,7 +167,7 @@ try {
   assert.match(await page.locator('#library').innerText(),/Nothing left/);
   await check('phone-completed');
   assert.deepEqual(errors, []);
-  console.log('PASS phone tabs, roles, copy default, backup details, 86 albums, manual review and unreadable sources, zh/en portrait/landscape');
+  console.log('PASS phone tabs, roles, copy default, read-only preview, sample comparison, choice edits, move and copy counts, backup details, 86 albums, manual review and unreadable sources, zh/en portrait/landscape');
 } finally {
   await browser.close();
   server.close();

@@ -1,6 +1,8 @@
 # 相册罗盘 · 照片与备份说明
 
-适用于 Android 测试版 1.5.0。
+适用于 Android 测试版 1.6.0。
+
+「先看分配建议」和「查看建议」在本机内存中比对散图和样片。翻页时可复用本次取样。预览本身不会分配、写入备份或改变待确认标记。手动选择仅在当前页有效。
 
 - **读取范围**　点击「智能整理相册」才会申请照片访问权限。仅在授权范围内读取手机主存储的图片、文件名、大小、时间和相册路径。支持部分授权的系统可只选择部分照片。拒绝后仍可从「手动」使用系统选图器。
 - **用途**　使用内置模型在设备上比较缩略图，按你确认的范围复制照片，或在系统同意后移动原图。应用没有联网权限，不使用广告、账号或第三方分析服务。设备上其他相册或云同步应用仍可能按其自身设置同步新文件。
@@ -12,6 +14,8 @@
 - **反馈**　可通过[项目问题页](https://github.com/SCUliujiacheng/album-atlas/issues)反馈。请勿附上私人照片、完整备份或包含个人信息的日志。
 
 ## photos helper for Android
+
+Preview and Suggestions compare thumbnails locally in memory. A scan may reuse its examples across pages. Preview alone never files photos, creates backups or changes review flags. Manual choices apply only to the current page.
 
 The local review database stores each deferred photo’s media ID, size, timestamp, path and name. Requeue clears those flags for the selected sources. No review thumbnails or model vectors are persisted. Free space re-reads your exported ZIP to verify the backup, then removes private image copies and keeps local filing records.
 

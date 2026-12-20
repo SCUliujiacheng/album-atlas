@@ -1,5 +1,6 @@
 import { extractEmbedding } from './embedding.js';
 import { icon } from './phone-icons.js';
+import { renderPhotos } from './phone-results.js';
 import { fileQueue, reviewPage, scopeCounts } from './library-queue.js';
 export { matchLibrary } from './library-queue.js';
 
@@ -61,7 +62,7 @@ export function mountLibrary(t) {
   section.append(status, panel);
 
   let more = 0, targetsForReview = [], reviewing = false, continuous = false;
-  let processing = false, stop = false;
+  let processing = false, stop = false, preview = null;
   let filter = '', duplicateNames = new Set();
   const stopButton = el('button', '', 'small-action');
   stopButton.id = 'stop-filing';
@@ -78,6 +79,8 @@ export function mountLibrary(t) {
     return ({ camera: t('相机', 'Camera'), screenshots: t('截图', 'Screenshots'), download: t('下载', 'Downloads') })[name.toLowerCase()] || name;
   };
   let port, waiting, busy = false, view = '', scan, move = false, batches = [], results = [];
+  const canLeave = () => view !== 'result' || !results.some(r => r.edited && !r.applied && r.choice)
+    || confirm(t('手动选择还没有分配。放弃这些选择吗？', 'Discard your unfiled manual choices?'));
   let roles = Object.create(null);
   try { Object.assign(roles, JSON.parse(localStorage.getItem('atlas-roles') || '{}')); } catch { /* optional */ }
   window.addEventListener('message', ev => {
@@ -130,6 +133,7 @@ export function mountLibrary(t) {
       ]));
       if (view === 'scope' || view === 'result') {
         view = 'scope';
+        preview = null;
         scan = null;
         results = [];
       }
@@ -151,6 +155,7 @@ export function mountLibrary(t) {
     return b;
   }
   async function loadScope(authorize = false) {
+    preview = null;
     view = 'scope';
     filter = '';
     continuous = false;
@@ -174,6 +179,8 @@ export function mountLibrary(t) {
     status.textContent = '';
   }
   async function history() {
+    preview = null;
+    results = [];
     view = 'history';
     batches = (await request('history')).batches;
     for (const b of batches.slice(0, 6)) {
@@ -206,7 +213,7 @@ export function mountLibrary(t) {
     scan = null;
     status.textContent = t('选定相册后再确认分配。未选择的照片会保留在待确认中。', 'Choose albums and confirm. Other photos stay in review.');
   }
-  async function distribute(next = false) {
+  async function distribute(next = false, previewOnly = false) {
     processing = true;
     stop = false;
     stopButton.disabled = false;
@@ -214,7 +221,8 @@ export function mountLibrary(t) {
     stopButton.textContent = t('停止整理', 'Stop filing');
     render();
     const result = await fileQueue({
-      request, read, roles, move, continuous: continuous && !move, next, stopped: () => stop,
+      request, read, roles, move, continuous: continuous && !move, next, stopped: () => stop, preview: previewOnly, review: reviewing,
+      previousExamples: preview?.examples,
       progress(n, total, plan) {
         const current = Math.max(0, n - plan.refs.length) + plan.offset;
         status.textContent = current === 0
@@ -229,12 +237,17 @@ export function mountLibrary(t) {
     results = result.results;
     targetsForReview = [...new Set(result.refs.map(r => r.path))];
     more = result.more;
+    view = 'result';
+    scan = null;
+    if (previewOnly) {
+      preview = { offset: result.offset, total: result.total, examples: more ? result.examples : null };
+      status.textContent = '';
+      return;
+    }
     status.textContent = (result.stopped ? t('已停止。', 'Stopped. ') : '') + t(
       (moved ? '移动 ' + moved + ' 张，' : '') + '复制 ' + (applied - moved) + ' 张，待确认 ' + (processed - applied) + ' 张。' + (more ? '还有 ' + more + ' 张未处理。' : ''),
       moved + ' moved · ' + (applied - moved) + ' copied · ' + (processed - applied) + ' to review · ' + more + ' remaining.',
     ) + (pages > 1 ? t('已处理 ' + pages + ' 批。每批可单独撤回。', ' Processed ' + pages + ' batches. Undo each separately.') : '');
-    view = 'result';
-    scan = null;
   }
   function renderScope() {
     if (!scan || processing) return;
@@ -337,7 +350,12 @@ export function mountLibrary(t) {
       const reviewBar = el('div', '', 'review-bar');
       const check = button('review-photos', t('待确认 · ' + review + ' 张', 'Review ' + review + ' photos'), openReview);
       check.disabled ||= !targets || targets > 24;
-      reviewBar.append(check, button('retry-photos', t('重新识别', 'Requeue'), async () => {
+      const suggest = button('suggest-review', t('查看建议', 'Suggestions'), () => {
+        reviewing = true;
+        return distribute(false, true);
+      });
+      suggest.disabled ||= check.disabled;
+      reviewBar.append(check, suggest, button('retry-photos', t('重新识别', 'Requeue'), async () => {
         if (!confirm(t('把所选来源的待确认照片放回待整理列表？这一步不会更改照片。', 'Return these photos to the unfiled list? No photos will change.'))) return;
         await request('resetReview', { roles });
         await loadScope();
@@ -374,7 +392,13 @@ export function mountLibrary(t) {
         ? t('请保持应用在前台。每 30 张单独备份，随时可以停止。', 'Keep the app open. Separate backups every 30 photos. Stop any time.')
         : t('本批处理前 30 张。', 'This batch processes the first 30 photos.'), 'note'));
     }
-    if (sources) panel.append(action, el('p', t('每个相册最多取 4 张样片。系统提供的副本和备份可能不含 GPS 信息。', 'Up to 4 examples per album. Copies and backups may omit GPS data.'), 'note'));
+    if (sources) {
+      const previewButton = button('preview-plan', t('先看分配建议', 'Preview suggestions'),
+        () => distribute(false, true), 'button outline');
+      previewButton.disabled ||= action.disabled;
+      panel.append(action, previewButton, el('p', t('预览每次最多 30 张，确认前不写入。每本最多取 4 张样片。系统提供的副本和备份可能不含 GPS 信息。',
+        'Preview up to 30 at a time before writing. Up to 4 examples per album. Copies and backups may omit GPS.'), 'note'));
+    }
   }
   function renderHistory() {
     panel.append(el('h2', t('备份与撤回', 'Backups & undo')),
@@ -397,9 +421,11 @@ export function mountLibrary(t) {
         group.append(img);
       }
       if (group.children.length) row.append(group);
+      const size = b.bytes >= 1048576 ? (b.bytes / 1048576).toFixed(1) + ' MiB'
+        : b.bytes >= 1024 ? Math.ceil(b.bytes / 1024) + ' KiB' : b.bytes + ' B';
       row.append(el('strong', (b.move ? t('移动', 'Move') : t('复制', 'Copy')) + ' · ' + when),
         el('p', t('备份 ' + b.count + ' 张，已分配 ' + b.applied + ' 张，已撤回 ' + b.undone + ' 张',
-          b.count + ' backed up · ' + b.applied + ' filed · ' + b.undone + ' undone') + ' · ' + (b.bytes / 1048576).toFixed(1) + ' MiB', 'note'));
+          b.count + ' backed up · ' + b.applied + ' filed · ' + b.undone + ' undone') + ' · ' + size, 'note'));
       if (b.interrupted) row.append(el('p', t(b.interrupted + ' 张写入中断，可尝试撤回。', b.interrupted + ' interrupted. Try undo.'), 'note'));
       if (b.unfiled) row.append(el('p', t(b.unfiled + ' 张未分配，仍在原位。', b.unfiled + ' not filed.'), 'note'));
       if (b.released) row.append(el('p', t(b.released + ' 张已解除分配。', b.released + ' released.'), 'note'));
@@ -464,6 +490,8 @@ export function mountLibrary(t) {
     }
   }
   function go(page) {
+    if (!canLeave()) return;
+    preview = null;
     view = page;
     status.textContent = '';
     scan = null;
@@ -501,7 +529,7 @@ export function mountLibrary(t) {
     nav.replaceChildren();
     const active = manual ? 'manual' : view === 'history' ? 'backup' : 'album';
     for (const [key, text, action] of [['album', t('整理', 'Organize'), home],
-      ['backup', t('备份', 'Backups'), () => run(history)], ['manual', t('手动', 'Manual'), () => go('manual')]]) {
+      ['backup', t('备份', 'Backups'), () => { if (canLeave()) run(history); }], ['manual', t('手动', 'Manual'), () => go('manual')]]) {
       const tab = el('button', text);
       tab.id = 'tab-' + key;
       tab.prepend(icon(key));
@@ -517,52 +545,70 @@ export function mountLibrary(t) {
     }
     if (view === 'history') renderHistory();
     if (view === 'result' && !processing) {
-      panel.append(el('h2', reviewing ? t('待确认', 'Review photos') : continuous ? t('最近一批', 'Last batch') : t('分配结果', 'Results')));
-      for (const r of results) {
-        const row = el('div', '', 'album-row');
-        if (r.thumb) {
-          const img = el('img');
-          img.src = r.thumb;
-          img.alt = '';
-          row.append(img);
-        } else row.append(icon('album'));
-        const caption = el('span', r.name);
-        if (r.conflict) caption.append(el('small', t('重名或写入冲突', 'Name or write conflict')));
-        row.append(caption);
-        if (r.unreadable) row.append(el('strong', t('无法读取', 'Unreadable')));
-        else if (!r.target) {
-          const select = el('select');
-          select.setAttribute('aria-label', t('指定相册 ', 'File manually ') + r.name);
-          select.add(new Option(t('留在原位', 'Unchanged'), ''));
-          for (const path of targetsForReview) select.add(new Option(albumLabel(path), path));
-          select.value = r.choice || '';
-          select.disabled = busy;
-          select.onchange = () => { r.choice = select.value; render(); };
-          row.append(select);
-        } else row.append(el('strong', r.applied ? albumLabel(r.target) : t('留在原位', 'Unchanged')));
-        panel.append(row);
+      panel.append(el('h2', preview ? t('分配预览', 'Preview') : reviewing ? t('待确认', 'Review photos')
+        : continuous ? t('最近一批', 'Last batch') : t('分配结果', 'Results')));
+      if (preview) {
+        const range = (preview.offset + 1) + '–' + (preview.offset + results.length) + ' / ' + preview.total;
+        const title = el('div', '', 'preview-tools');
+        const clear = el('button', t('清空选择', 'Clear selection'), 'small-action');
+        clear.id = 'clear-picks';
+        clear.disabled = busy || !results.some(r => r.choice);
+        clear.onclick = () => {
+          for (const r of results) r.choice = '';
+          render();
+        };
+        title.append(el('strong', range), clear);
+        panel.append(title, el('p', t('点缩略图对照样片。仅预选匹配明确的照片，确认后才会备份和分配。',
+          'Tap a photo to compare. Only strong matches are preselected. Confirm to back up and file.') +
+          (reviewing ? t('未选的仍在待确认中。', ' Others stay in review.') : t('未选的仍在待整理中。', ' Others stay pending.')), 'note'));
       }
+      const picked = results.filter(r => !r.target && r.choice && !r.unreadable);
+      const update = () => {
+        const y = window.scrollY;
+        const i = [...panel.querySelectorAll('.photo-row select')].indexOf(document.activeElement);
+        render();
+        if (i >= 0) panel.querySelectorAll('.photo-row select')[i]?.focus({preventScroll:true});
+        window.scrollTo(0, y);
+      };
+      renderPhotos({ panel, results, targets: targetsForReview, albumLabel, t, el, busy, update });
       const actions = el('div', '', 'actions');
-      const picked = results.filter(r => !r.target && r.choice);
-      if (picked.length) actions.append(button('file-picked', t('备份并分配所选 ', 'Back up & file ') + picked.length, async () => {
-        const batch = await request('apply', { items: picked.map(r => ({ id: r.id, target: r.choice })), move });
-        for (const r of picked) {
-          r.applied = batch.ids.includes(r.id);
-          if (r.applied) r.target = r.choice;
-          else r.conflict = true;
-          r.choice = '';
-        }
-        status.textContent = t('手动分配完成，共 ' + batch.applied + ' 张。',
-          'Manually filed ' + batch.applied + (batch.applied === 1 ? ' photo.' : ' photos.'));
-      }, 'button primary'));
+      const leave = task => () => { if (canLeave()) return task(); };
       if (more > 0 && results.length) {
-        const next = button('next-batch', t('下一批', 'Next batch'), () =>
-          reviewing ? openReview(true) : distribute(true));
-        next.disabled ||= picked.length > 0;
+        const next = button('next-batch', preview ? t('预览下一批', 'Preview next batch') : t('下一批', 'Next batch'),
+          leave(() => reviewing && !preview ? openReview(true) : distribute(true, !!preview)));
+        next.disabled ||= !preview && picked.length > 0;
         actions.append(next);
       }
-      actions.append(button('review-batches', t('查看备份与撤回', 'Backups & undo'), history),
-        button('rescan', t('继续整理', 'Scan again'), () => loadScope()));
+      actions.append(button('rescan', preview ? t('返回整理范围', 'Back to albums') : t('继续整理', 'Scan again'), leave(() => loadScope())),
+        button('review-batches', t('查看备份与撤回', 'Backups & undo'), leave(history)));
+      if (picked.length || preview) {
+        const bar = el('div', '', 'commit-bar');
+        const moves = move ? picked.filter(r => /^(DCIM|Pictures)\//.test(r.path) && !r.path.includes('..')).length : 0;
+        const copies = picked.length - moves;
+        const label = !picked.length ? t('尚未选择照片', 'No photos selected') :
+          t('备份并', 'Back up & ') + [
+            moves && t('移动 ' + moves + ' 张', 'move ' + moves),
+            copies && t('复制 ' + copies + ' 张', 'copy ' + copies),
+          ].filter(Boolean).join(t('、', ' + '));
+        const commit = button('file-picked', label, async () => {
+          status.textContent = t('正在备份和核对所选照片…', 'Backing up and checking your selection…');
+          const batch = await request('apply', { items: picked.map(r => ({ id: r.id, target: r.choice })), move });
+          for (const r of picked) {
+            r.applied = batch.ids.includes(r.id);
+            r.moved = batch.moved.includes(r.id);
+            if (r.applied) r.target = r.choice;
+            else r.conflict = true;
+            r.choice = '';
+            r.edited = false;
+          }
+          status.textContent = t('手动分配完成，共 ' + batch.applied + ' 张。',
+            'Manually filed ' + batch.applied + (batch.applied === 1 ? ' photo.' : ' photos.')) +
+            (batch.applied < picked.length ? t('未完成的照片已留在原位。', ' Other photos stayed in place.') : '');
+        }, 'button primary');
+        commit.disabled ||= !picked.length;
+        bar.append(commit);
+        panel.append(bar);
+      }
       panel.append(actions);
     }
   }

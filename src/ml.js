@@ -57,9 +57,11 @@ export function classify(queryVector, albums = []) {
   const ranking = candidates.map(album => {
     const samples = rows.slice(offset, offset + album.samples.length);
     offset += samples.length;
-    const nearest = samples.map(row => dot(query, row)).sort((a, b) => b - a).slice(0, 2);
+    const similarities = samples.map(row => dot(query, row));
+    const nearest = [...similarities].sort((a, b) => b - a).slice(0, 2);
     const neighbors = nearest.reduce((sum, x) => sum + x, 0) / nearest.length;
-    return { id: album.id, score: 0.75 * neighbors + 0.25 * dot(query, mean(samples)) };
+    return { id: album.id, score: 0.75 * neighbors + 0.25 * dot(query, mean(samples)),
+      nearest: nearest[0], sampleIndex: similarities.indexOf(nearest[0]) };
   }).sort((a, b) => b.score - a.score);
   const best = ranking[0];
   const margin = best.score - (ranking[1]?.score ?? 0);
@@ -67,7 +69,8 @@ export function classify(queryVector, albums = []) {
   const minScore = visualOnly ? 0.77 : 0.50;
   const scoreGate = ranking.length === 1 ? Math.max(minScore, 0.78) : minScore;
   const accepted = best.score >= scoreGate && margin >= (visualOnly ? 0.08 : 0.10);
-  return { albumId: accepted ? best.id : null, suggestionId: best.id, score: best.score, margin };
+  return { albumId: accepted ? best.id : null, suggestionId: best.id, score: best.score, margin,
+    nearest: best.nearest, sampleIndex: best.sampleIndex, runnerUpId: ranking[1]?.id ?? null };
 }
 
 /** Deterministic cosine k-means with farthest-first seeds. Indices match the input order. */

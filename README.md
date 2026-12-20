@@ -4,9 +4,9 @@
 
 [Android 测试版使用与构建说明](docs/android.md) · [照片与备份说明](docs/android-privacy.md)
 
-**Android 1.5** 支持连续整理。先选「保留原图」，再勾选「连续整理全部」。每 30 张单独核验、备份和分配，点击「停止整理」可在安全位置暂停。重新打开后，未处理的照片会继续出现在待整理列表。难以判断和读取失败的照片会进入「待确认」。在「备份」里点「照片去向」可逐张核对。
+**Android 1.6** 保留一键分配，也可「先看分配建议」。点照片就能对照已有相册中的样片，改选相册或留在原位。预览不会写入。确认后先备份，再处理选中的照片。在「待确认」旁点「查看建议」也能重新比较。自动分配更谨慎，更多照片会等你决定。[四组样片实测](docs/model-evaluation.md#android-filing-and-preview)
 
-**Android 1.5** can process all selected photos in batches of 30 in copy mode. Keep the app open. Stop between writes, reopen to review uncertain photos, and inspect or undo each batch separately. [Setup, storage limits and recovery](docs/android.md)
+**Android 1.6** adds an optional read-only preview alongside one-tap filing. Tap a thumbnail to compare with a real example, change the destination or leave it unselected. Only confirmed selections are backed up and filed. Copy mode can still process the whole queue in batches of 30. [Setup, storage limits and recovery](docs/android.md)
 
 [**打开相册罗盘**](https://sculiujiacheng.github.io/album-atlas/) · [English guide](#english-guide) · [模型实测](docs/model-evaluation.md) · [报告问题](https://github.com/SCUliujiacheng/album-atlas/issues)
 
