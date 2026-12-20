@@ -46,7 +46,18 @@ jobs:
           java-version: '17'
 
       - name: Install Android SDK 36
-        run: sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0' </dev/null
+        run: |
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          tools="$sdk/cmdline-tools/latest/bin"
+          if [[ ! -x "$tools/sdkmanager" ]]; then
+            tools="$(find "$sdk/cmdline-tools" -name sdkmanager -type f -printf '%h\n' | sort -V | tail -1)"
+          fi
+          test -x "$tools/sdkmanager"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          echo "$tools" >> "$GITHUB_PATH"
+          if [[ ! -f "$sdk/platforms/android-36/android.jar" || ! -x "$sdk/build-tools/36.0.0/aapt" ]]; then
+            "$tools/sdkmanager" --sdk_root="$sdk" --install 'platforms;android-36' 'build-tools;36.0.0' </dev/null
+          fi
 
       - name: Build the debug APK and unsigned release bundle
         working-directory: android
