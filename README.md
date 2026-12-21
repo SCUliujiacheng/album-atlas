@@ -4,11 +4,11 @@
 
 [Android 测试版使用与构建说明](docs/android.md) · [照片与备份说明](docs/android-privacy.md)
 
-**Android 1.8** 在手机上用两个离线模型交叉核对散图。支持按相册成组核对建议、一键整理和逐批撤回。旧版留下的待确认照片可用「重新识别」再整理。可从本机备份和导出的 ZIP 找回原件。卸载前请导出备份。[实测与适用条件](docs/model-evaluation.md#android-filing-and-preview)
+**Android 1.9** 在手机上用两个离线模型交叉核对散图。支持按相册成组核对建议、一键整理、整次撤回连续复制或只撤回其中一批。旧版留下的待确认照片可用「重新识别」再整理。可从本机备份和导出的 ZIP 找回原件。卸载前请导出备份。[实测与适用条件](docs/model-evaluation.md#android-filing-and-preview)
 
 一键分配默认保留原图。也可「先看分配建议」，对照已有相册中的样片，改选相册或留在原位。预览不会写入。确认后先备份，再处理选中的照片。[四组样片实测](docs/model-evaluation.md#android-filing-and-preview)
 
-**Android 1.8** cross-checks album matches using two offline models. Review suggestions by album, undo a batch or recover originals from local copies and exported ZIPs. Keep the exported archive before uninstalling. Only the original installation can undo its own filing actions. [Setup, storage limits and recovery](docs/android.md)
+**Android 1.9** cross-checks album matches using two offline models. Review suggestions by album, undo an entire copy run or one batch, and recover originals from local copies and exported ZIPs. Keep the exported archive before uninstalling. Only the original installation can undo its own filing actions. [Setup, storage limits and recovery](docs/android.md)
 
 [**打开相册罗盘**](https://sculiujiacheng.github.io/album-atlas/) · [English guide](#english-guide) · [模型实测](docs/model-evaluation.md) · [报告问题](https://github.com/SCUliujiacheng/album-atlas/issues)
 
@@ -59,7 +59,7 @@ npm start
 
 ### English guide
 
-**Android preview** runs the same local model inside a bundled Android app. It can copy photos to existing albums or request permission to move originals, creates on-device backups before filing, and supports undo by batch. [Android build and testing](docs/android.md) · [Privacy](docs/android-privacy.md)
+**Android preview** runs the same local model inside a bundled Android app. It can copy photos to existing albums or request permission to move originals, creates on-device backups before filing, and supports undo by batch or continuous copy run. [Android build and testing](docs/android.md) · [Privacy](docs/android-privacy.md)
 
 **Possible crops.** Import unsorted photos and start the optional crop review. Compare the originals at full resolution, inspect the proposed rectangle, and keep both files as reviewed. The worker stops at the 61st candidate and shows at most 60 direct pairs. [Practice photos](docs/crop-practice.zip) · [Measured comparison with ImageHash](docs/crop-review.md)
 

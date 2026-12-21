@@ -13,9 +13,12 @@ function fixture(options={}) {
       const offset = position;
       page = loose.slice(offset,offset+30);
       position += page.length;
-      return {offset, refs, loose:page, total:loose.length};
+      options.actions?.push({action,payload});
+      const runId=options.switchRun && offset ? 'changed' : options.runId;
+      return {offset, refs, loose:page, total:loose.length,runId};
     }
     if (action === 'apply') {
+      options.actions?.push({action,payload});
       assert.ok(payload.items.every(row=>page.some(p=>p.id===row.id)));
       if (options.fail && writes.length) throw Error('space');
       const ids = payload.items.map(item=>item.id).filter(id=>id!=='8');
@@ -36,6 +39,22 @@ function fixture(options={}) {
   const run = (opts = {}) => fileQueue({request, read, continuous:true, progress(){},saving(){},stopped:()=>stop, ...opts});
   return {run, reads, writes, deferred, events};
 }
+
+test('only continuous automatic copies carry the native run id, never a move, preview or single batch',async()=>{
+  for(const opts of [{},{move:true},{preview:true},{continuous:false}]){
+    const actions=[];
+    await fixture({actions,runId:'same'}).run(opts);
+    const grouped=!Object.keys(opts).length;
+    assert.equal(actions[0].payload.continuous,grouped);
+    const applied=actions.filter(x=>x.action==='apply');
+    if(opts.preview)assert.equal(applied.length,0);
+    else assert.ok(applied.length>0);
+    for(const a of applied)assert.equal(a.payload.runId,grouped?'same':undefined);
+  }
+  const first=fixture({runId:'same',switchRun:true});
+  await assert.rejects(first.run(),/runStale/);
+  assert.equal(first.writes.length,1);
+});
 
 test('64 inputs are each accounted for once, including unreadable photos, ties and move conflicts', async () => {
   const f=fixture();

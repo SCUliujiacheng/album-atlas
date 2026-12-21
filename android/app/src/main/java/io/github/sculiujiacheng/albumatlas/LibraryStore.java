@@ -26,6 +26,7 @@ final class LibraryStore {
     final PhotoEncoder encoder;
     private boolean completeLibrary;
     private boolean useEncoder;
+    private String runId;
     final BackupStore backups;
     private final ReviewStore review;
     private final List<Photo> queue = new ArrayList<>();
@@ -111,6 +112,7 @@ final class LibraryStore {
     }
 
     private void resetPlan() {
+        runId = null;
         previews.clear();
         referencePhotos.clear();
         inputs.clear();
@@ -133,8 +135,9 @@ final class LibraryStore {
         return new JSONObject().put("covers", covers);
     }
 
-    JSONObject prepare(JSONObject roles, boolean deferred) throws Exception {
+    JSONObject prepare(JSONObject roles, boolean deferred, boolean continuous) throws Exception {
         resetPlan();
+        runId = CopyRun.create(continuous, deferred);
         useEncoder = completeLibrary;
         for (Map.Entry<String, List<Photo>> entry : albums.entrySet()) {
             String path = entry.getKey(), role = roles.optString(path);
@@ -177,6 +180,7 @@ final class LibraryStore {
         }
         return new JSONObject().put("refs", references).put("loose", loose)
                 .put("dual", useEncoder)
+                .put("runId", runId)
                 .put("offset", start).put("total", queue.size());
     }
 
@@ -203,6 +207,10 @@ final class LibraryStore {
     }
 
     boolean usesEncoder() { return useEncoder; }
+
+    String copyRun(Object requested, boolean move) throws IOException {
+        return CopyRun.apply(runId, requested, move);
+    }
 
     JSONObject thumbnail(String id, boolean encode) throws Exception {
         if (encode && !useEncoder) throw new IOException("scope");

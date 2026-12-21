@@ -77,11 +77,14 @@ export async function fileQueue({ request, read, roles, move, continuous, next, 
   // Only an explicit next page of this native plan may reuse the reference
   // images. A fresh scan can have different images at the same MediaStore IDs.
   const cache = preview && next && previousExamples ? previousExamples : new Map();
-  let plan = next ? await request('next') : await request('prepare', { roles, review });
+  const grouped = !!continuous && !move && !review && !preview;
+  let plan = next ? await request('next') : await request('prepare', { roles, review, continuous: grouped });
+  const runId = grouped ? plan.runId : null;
   let applied = 0, moved = 0, processed = 0, pages = 0, last;
   const interrupt = () => { if (stopped()) throw new Error('stopped'); };
   try {
     do {
+      if (grouped && plan.runId !== runId) throw new Error('runStale');
       let results;
       try {
         results = await matchLibrary(plan, read, (n, total) => {
@@ -108,7 +111,7 @@ export async function fileQueue({ request, read, roles, move, continuous, next, 
       const items = results.filter(r => r.target).map(({ id, target }) => ({ id, target }));
       if (items.length) {
         saving();
-        const batch = await request('apply', { items, move });
+        const batch = await request('apply', { items, move, ...(runId ? { runId } : {}) });
         applied += batch.applied;
         moved += batch.moved.length;
         const filed = new Set(batch.ids);

@@ -144,6 +144,10 @@ label.restore-row { cursor: pointer; }
 #library .batch .actions { margin-left: 100px; padding-top: 4px; gap: 7px; }
 #library .batch .actions:only-child, #library .batch:not(:has(.miniatures)) .actions { margin-left: 0; }
 #library .batch .small-action { font-size: 13px; padding-inline: 8px; min-height: 40px; }
+#library .run-summary { margin: 20px 0 8px; padding: 16px; background: #e8f2e9; border-radius: 18px; color: #174633; }
+#library .run-summary strong { font-size: 16px; line-height: 1.45; }
+#library .run-summary .note { margin: 5px 0 12px; color: #375946; }
+#library .run-summary button { margin: 0; background: #fff; }
 #library .mode[aria-pressed=false]:hover { background: transparent; }
 @media (max-width: 347px) {
   #library .batch .actions { clear: both; margin-left: 0; }

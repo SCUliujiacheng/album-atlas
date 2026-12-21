@@ -187,6 +187,7 @@ final class BackupStore {
             if (active(row) && !"applied".equals(row.optString("state"))) interrupted++;
         }
         return new JSONObject().put("id", batch.getString("id")).put("move", batch.getBoolean("move"))
+                .put("runId", batch.opt("runId"))
                 .put("archived", batch.optBoolean("archived")).put("exported", batch.has("exportId"))
                 .put("count", rows.length()).put("applied", applied).put("undone", undone)
                 .put("released", released).put("unfiled", rows.length() - applied - undone - released - interrupted)
@@ -298,7 +299,11 @@ final class BackupStore {
         if (!dir.delete()) throw new IOException("cleanup");
     }
 
-    JSONObject prepare(JSONArray rows, boolean move) throws Exception {
+    JSONObject prepare(JSONArray rows, boolean move, String runId) throws Exception {
+        if (runId != null) {
+            CopyRun.requireId(runId);
+            if (move || !copiesOnly(rows)) throw CopyRun.stale();
+        }
         // An older activity or a previously interrupted request may already
         // have filed a member of this page since the last library scan.
         Set<String> filed = new HashSet<>();
@@ -314,7 +319,8 @@ final class BackupStore {
         File destination = directory(id);
         File dir = new File(root, PROCESS_STAGE + id);
         if (destination.exists() || !dir.mkdirs()) throw new IOException("space");
-        JSONObject batch = new JSONObject().put("id", id).put("rows", rows).put("move", move);
+        JSONObject batch = new JSONObject().put("id", id).put("rows", rows).put("move", move)
+                .put("runId", runId);
         try {
             long bytes = 0;
             for (int i = 0; i < rows.length(); i++) {
@@ -453,6 +459,26 @@ final class BackupStore {
         }
     }
 
+    // Hashing a source and syncing the journal can both take time. Recheck
+    // identity after that work and make deletion conditional on the same
+    // MediaStore generation that was observed before verifying the copy.
+    private boolean deleteCopy(JSONObject row, Uri uri, Photo observed, boolean pending) throws Exception {
+        if (uri.equals(original(row)) || !row.getString("target").equals(observed.path)
+                || !row.optString("outputName", row.getString("name")).equals(observed.name)
+                || (!pending && observed.size != row.getLong("size"))
+                || !hasIntactSource(row, uri)) return false;
+        int state = pending ? 1 : 0;
+        String[] columns = {IS_PENDING, OWNER_PACKAGE_NAME, GENERATION_MODIFIED, RELATIVE_PATH, DISPLAY_NAME, SIZE};
+        try (android.database.Cursor c = resolver.query(uri, columns, null, null, null)) {
+            if (c == null || !c.moveToFirst() || c.getInt(0) != state || !appId.equals(c.getString(1))
+                    || c.isNull(2) || c.getLong(2) != observed.generation
+                    || !observed.path.equals(c.getString(3)) || !observed.name.equals(c.getString(4))
+                    || observed.size != c.getLong(5)) return false;
+        }
+        return resolver.delete(uri, GENERATION_MODIFIED + "=? AND " + IS_PENDING + "=?",
+                new String[]{Long.toString(observed.generation), Integer.toString(state)}) == 1;
+    }
+
     // A user may restore a missing original from backup between two undo attempts.
     // A fresh id is only evidence that the source is safe, never a deletion target.
     private boolean hasIntactSource(JSONObject row, Uri output) throws Exception {
@@ -466,6 +492,57 @@ final class BackupStore {
             return !source.equals(output) && kept != null && kept.path.equals(folder) && kept.name.equals(name)
                     && kept.size == row.getLong("size") && row.getString("sha256").equals(digest(source));
         }
+    }
+
+    private static boolean copiesOnly(JSONArray rows) throws Exception {
+        for (int i = 0; i < rows.length(); i++) {
+            if (!Boolean.FALSE.equals(rows.getJSONObject(i).opt("move"))) return false;
+        }
+        return true;
+    }
+
+    private static int remaining(JSONObject summary) throws Exception {
+        return summary.getInt("applied") + summary.getInt("interrupted");
+    }
+
+    // The caller cannot choose a subset. Rebuild membership from all local
+    // journals on LibraryChannel's serial worker before touching any media.
+    JSONObject undoRun(JSONObject request) throws Exception {
+        JSONArray requested = request.optJSONArray("ids");
+        if (requested == null) throw CopyRun.stale();
+        List<Object> members = new ArrayList<>();
+        for (int i = 0; i < requested.length(); i++) members.add(requested.opt(i));
+        CopyRun run = new CopyRun(request.opt("runId"), members, request.opt("remaining"));
+        try {
+            for (String id : ids()) {
+                JSONObject batch = load(id);
+                if (!run.id.equals(batch.opt("runId"))) continue;
+                boolean safe = Boolean.FALSE.equals(batch.opt("move")) && copiesOnly(batch.getJSONArray("rows"));
+                run.add(id, safe, remaining(summary(batch)));
+            }
+        } catch (Exception damaged) { throw CopyRun.stale(); }
+
+        for (String id : run.pending()) {
+            try {
+                JSONObject batch = load(id);
+                if (!run.id.equals(batch.opt("runId")) || !Boolean.FALSE.equals(batch.opt("move"))
+                        || !copiesOnly(batch.getJSONArray("rows"))) throw CopyRun.stale();
+                int undone = summary(batch).getInt("undone");
+                boolean interrupted = false;
+                try { undo(batch); }
+                catch (Exception failed) { interrupted = true; }
+                // Report durable transitions only, including partial progress
+                // made before a write failed. Leave later batches for retry.
+                JSONObject after = summary(load(id));
+                run.record(id, remaining(after), after.getInt("undone") - undone);
+                if (interrupted) break;
+            } catch (Exception unreadable) {
+                // Omit unconfirmed progress. Never claim a full rollback.
+                break;
+            }
+        }
+        return new JSONObject().put("batches", run.batches()).put("undone", run.undone())
+                .put("remaining", run.remaining());
     }
 
     JSONObject undo(JSONObject batch) throws Exception {
@@ -486,7 +563,7 @@ final class BackupStore {
                     Photo current = find(resolver, uri);
                     String sha = row.getString("sha256");
                     if (current == null && "deleting".equals(row.optString("state")) && !move
-                            && sha.equals(digest(original(row)))) {
+                            && hasIntactSource(row, uri)) {
                         row.put("state", "undone");
                         save(batch);
                         continue;
@@ -494,8 +571,8 @@ final class BackupStore {
                     // A killed writer can leave a partial, never-published pending
                     // file. Only clean our own pending row with an intact source.
                     if (!move && current != null && "writing".equals(row.optString("state"))
-                            && privatePending(uri) && sha.equals(digest(original(row)))) {
-                        if (resolver.delete(uri, IS_PENDING + "=1", null) == 1) {
+                            && privatePending(uri)) {
+                        if (deleteCopy(row, uri, current, true)) {
                             row.put("state", "unfiled");
                             save(batch);
                         }
@@ -519,10 +596,13 @@ final class BackupStore {
                                     || !restored.name.equals(row.getString("name")) || !sha.equals(digest(uri))) continue;
                         } else {
                             // A deleted, edited, or moved original must never cause loss of the last good copy.
-                            if (!hasIntactSource(row, uri)) continue;
                             row.put("state", "deleting");
                             save(batch);
-                            if (resolver.delete(uri, null, null) != 1) continue;
+                            if (!deleteCopy(row, uri, current, false)) {
+                                row.put("state", "applied");
+                                save(batch);
+                                continue;
+                            }
                         }
                     }
                 }
@@ -575,6 +655,7 @@ final class BackupStore {
                 zip.putNextEntry(new ZipEntry("batch.json"));
                 JSONObject portable = new JSONObject(batch.toString());
                 portable.put("format", "photos-helper-backup-v1");
+                portable.remove("runId"); // grouping authority never leaves this installation
                 portable.remove("exportId");
                 portable.remove("exportHash");
                 zip.write(portable.toString(2).getBytes(StandardCharsets.UTF_8));

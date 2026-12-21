@@ -104,6 +104,7 @@ export function mountLibrary(t) {
     port.postMessage(JSON.stringify({ action, ...data }));
   });
   const messages = {
+    runStale: ['这次整理的备份已变化，请重新打开备份页核对。', 'This filing run has changed. Reopen Backups to check it.'],
     badBackup: ['无法验证备份。请使用相册罗盘导出的完整备份 ZIP，保留原文件。', 'Backup verification failed. Use an intact photos helper backup ZIP. Keep the original archive.'],
     restoreAccess: ['需要完整照片权限才能比对现有文件。请在系统设置中允许访问全部照片后重试。', 'Allow full photo access in Settings to check for existing photos.'],
     restoreSpace: ['恢复空间不足。请为临时 ZIP、所选照片及系统运行预留空间。', 'Free up space for the temporary ZIP, selected photos and system storage.'],
@@ -270,7 +271,7 @@ export function mountLibrary(t) {
       (processed ? t('自动分配率 ' + rate + '%。', rate + '% filed automatically. ') : '') + t(
       (moved ? '移动 ' + moved + ' 张，' : '') + '复制 ' + (applied - moved) + ' 张，待确认 ' + (processed - applied) + ' 张。' + (more ? '还有 ' + more + ' 张未处理。' : ''),
       moved + ' moved · ' + (applied - moved) + ' copied · ' + (processed - applied) + ' to review · ' + more + ' remaining.',
-    ) + (pages > 1 ? t('已处理 ' + pages + ' 批。每批可单独撤回。', ' Processed ' + pages + ' batches. Undo each separately.') : '');
+    ) + (pages > 1 ? t('已处理 ' + pages + ' 批。可在备份页整次或逐批撤回。', ' Processed ' + pages + ' batches. Undo together or separately in Backups.') : '');
   }
   function renderScope() {
     if (!scan || processing) return;
@@ -444,6 +445,28 @@ export function mountLibrary(t) {
     recovery.completed = true;
     status.textContent = '';
   }
+  function renderRun(group, when) {
+    const { runId, ids, remaining } = group;
+    const bar = el('section', '', 'run-summary');
+    bar.append(el('strong', t('连续整理 · ', 'Filing run · ') + when),
+      el('p', t('共 ' + ids.length + ' 批，尚有 ' + remaining + ' 张可核对。原图和备份会保留。',
+        ids.length + ' batches · ' + remaining + ' left to check. Originals and backups stay intact.'), 'note'));
+    bar.append(button('revert-run-' + ids[0], t('撤回整次整理', 'Undo entire run'), async () => {
+      if (!confirm(t('撤回这次连续整理的 ' + ids.length + ' 批？将核对 ' + remaining + ' 张，只移除原图完整、未改动的副本。保留备份。',
+        'Undo these ' + ids.length + ' batches? Check ' + remaining + ' copies. Only unchanged copies with intact originals will be removed. Keep backups.'))) return;
+      status.textContent = t('正在核对原图并逐批撤回，请保持应用打开…', 'Checking originals and undoing batches. Keep the app open…');
+      let after;
+      try {
+        after = await request('undoRun', { runId, ids, remaining });
+      } finally {
+        await history('');
+      }
+      status.textContent = t('本次撤回 ' + after.undone + ' 张。', after.undone + ' copies undone. ') + (after.remaining ?
+        t('还有 ' + after.remaining + ' 张受保护，请逐批检查原图、改动和权限。', after.remaining + ' protected. Check originals, edits and permissions per batch.') :
+        t('原图和备份已保留。', 'Originals and backups kept.'));
+    }, 'button outline'));
+    return bar;
+  }
   function renderHistory() {
     panel.append(el('h2', t('备份与撤回', 'Backups & undo')),
       el('p', t('备份含系统提供的照片副本和原位置，可能不含 GPS 信息。卸载前请导出。撤回会跳过已改动的文件。', 'System-provided copies may omit GPS. Export before uninstalling. Changed files are protected.'), 'note'));
@@ -473,10 +496,27 @@ export function mountLibrary(t) {
     }
     if (!batches.length) panel.append(el('p', historyFilter ? t('没有找到匹配的备份。', 'No matching backups.')
       : t('还没有分配记录。', 'No batches yet.'), 'note'));
+    // A filtered view can hide other batches. Only offer multi-batch undo
+    // on complete, undamaged history, using an explicit native run ID.
+    const groups = new Map();
+    if (!historyFilter && !batches.some(b => b.damaged)) {
+      for (const b of batches) {
+        if (!b.runId) continue;
+        if (!groups.has(b.runId)) groups.set(b.runId, { runId:b.runId, ids:[], remaining:0, copy:true });
+        const group = groups.get(b.runId);
+        group.ids.push(b.id);
+        group.remaining += b.applied + b.interrupted;
+        group.copy &&= b.move === false;
+      }
+    }
     for (const b of batches) {
       const row = el('article', '', 'batch');
       const remaining = b.applied + b.interrupted;
       const when = new Date(Number(b.id)).toLocaleString(t('zh-CN', 'en'), { dateStyle: 'medium', timeStyle: 'short' });
+      const runGroup = groups.get(b.runId);
+      if (runGroup?.copy && runGroup.ids.length > 1 && runGroup.remaining && b.id === runGroup.ids[0]) {
+        panel.append(renderRun(runGroup, when));
+      }
       if (b.damaged) {
         row.append(el('strong', when), el('p', t('无法读取本批记录，照片与备份均已保留。', 'Unreadable record. Files left untouched.'), 'note'));
         panel.append(row);

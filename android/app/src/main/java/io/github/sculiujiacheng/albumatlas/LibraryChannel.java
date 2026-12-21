@@ -122,7 +122,10 @@ final class LibraryChannel {
                         }
                         reply(store.scan(full).put("partial", !full)); return;
                     case "covers": reply(store.covers(request.getJSONArray("paths"))); return;
-                    case "prepare": reply(store.prepare(request.getJSONObject("roles"), request.optBoolean("review"))); return;
+                    case "prepare":
+                        reply(store.prepare(request.getJSONObject("roles"), request.optBoolean("review"),
+                                Boolean.TRUE.equals(request.opt("continuous"))));
+                        return;
                     case "next": reply(store.next()); return;
                     case "defer": reply(store.defer(request.getJSONArray("ids"))); return;
                     case "resetReview": reply(store.resetReview(request.getJSONObject("roles"))); return;
@@ -155,7 +158,12 @@ final class LibraryChannel {
                     case "apply":
                         if (store.usesEncoder() && !has(readPermission())) { fail("permission"); return; }
                         boolean move = request.getBoolean("move");
-                        change(backups.prepare(store.assignments(request.getJSONArray("items"), move), move), false);
+                        String runId = store.copyRun(request.opt("runId"), move);
+                        change(backups.prepare(store.assignments(request.getJSONArray("items"), move), move, runId), false);
+                        return;
+                    case "undoRun":
+                        if (!has(readPermission())) { fail("fullAccess"); return; }
+                        reply(backups.undoRun(request));
                         return;
                     case "undo": change(backups.load(request.getString("id")), true); return;
                     default: fail("request");

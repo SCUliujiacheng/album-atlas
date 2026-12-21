@@ -61,8 +61,9 @@ try {
         thumb: request.id==='2' ? {error:'unreadable'} : {jpeg:photos[request.id==='y'||request.id==='3'?1:0]},
         apply:{ids:['1'],moved:[],applied:1},
         details:{items:[{state:'applied',move:false,source:'Download/photo.jpg',dest:'Pictures/Forest/photo.jpg'}]},
-        history:{batches:request.query === 'absent' ? [] : [{id:'1788888800000',applied:4,interrupted:0,undone:0,
-          move:false,bytes:600000,count:4,match:request.query ? 'Download/<tag>photo.jpg' : ''}]},
+        undoRun:{batches:2,undone:4,remaining:1},
+        history:{batches:window.runRows || (request.query === 'absent' ? [] : [{id:'1788888800000',applied:4,interrupted:0,undone:0,
+          move:false,bytes:600000,count:4,match:request.query ? 'Download/<tag>photo.jpg' : ''}])},
         mini:{images:photos},
       }[request.action] || { error:'unexpected' };
       port1.postMessage(JSON.stringify(reply));
@@ -260,6 +261,34 @@ try {
   assert.equal(await page.locator('#file-now').count(),0);
   assert.match(await page.locator('#library').innerText(),/Nothing left/);
   await check('phone-completed');
+  await page.evaluate(()=>{
+    window.runRows=['one','two','one',undefined,'two'].map((runId,index)=>({
+      runId,id:String(1788888800000-index),applied:index===0?3:2,interrupted:0,undone:0,
+      move:index===4,bytes:4000,count:3,
+    }));
+  });
+  await page.locator('#tab-backup').click();
+  const groupUndo=page.locator('[id^="revert-run-"]');
+  await groupUndo.first().waitFor();
+  assert.equal(await groupUndo.count(),1);
+  await check('phone-run');
+  page.once('dialog',d=>d.dismiss());
+  await groupUndo.click();
+  assert.equal(await page.evaluate(()=>window.actions.filter(a=>a.action==='undoRun').length),0);
+  page.once('dialog',d=>d.accept());
+  await groupUndo.click();
+  await page.getByText(/1 protected/).waitFor();
+  assert.deepEqual(await page.evaluate(()=>window.actions.filter(a=>a.action==='undoRun')),[
+    {action:'undoRun',runId:'one',ids:['1788888800000','1788888799998'],remaining:5},
+  ]);
+  await page.locator('#backup-query').fill('test');
+  await page.locator('#backup-query').press('Enter');
+  await page.locator('#reset-backups').waitFor();
+  assert.equal(await groupUndo.count(),0);
+  await page.evaluate(()=>window.runRows.push({id:'bad',damaged:true}));
+  await page.locator('#reset-backups').click();
+  await page.locator('#reset-backups').waitFor({state:'detached'});
+  assert.equal(await groupUndo.count(),0);
   assert.deepEqual(errors, []);
   console.log('PASS phone tabs, roles, copy default, read-only preview, sample comparison, choice edits, move and copy counts, backup details, 86 albums, manual review and unreadable sources, zh/en portrait/landscape');
 } finally {
