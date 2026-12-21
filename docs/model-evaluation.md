@@ -4,6 +4,38 @@ Album Atlas uses example photos to rank personal albums. The first question is w
 
 ## Android filing and preview
 
+### Android 1.11 · larger reference albums
+
+With full access, 4–6 destinations and at least 16 eligible photos in **every** destination, the app now samples 16 evenly spaced examples per album. This keeps the existing ceiling of 96 reference photos. All other scopes keep the earlier rules. A larger scope can be slower on its first batch. Newly filed copies are excluded from future reference scans while tracked.
+
+The pooled decision needs agreement of visual and semantic evidence, a score of at least 0.94 and the existing duplicate safeguards. Each album’s 16 examples then form four disjoint groups. Group `i` uses positions `4*j + ((i+j) % 4)` for j = 0–3. At least three groups must rank the same album first, at least two must also independently pass the four-example gate, and no group may auto-file to a competing album. A close call stays available for manual review. Scores are decision criteria, not probabilities.
+
+**Paired Android 15 measurements.** Both builds saw exactly the same files in identical MediaStore order, in airplane mode, using copy mode with no manual decisions. Version 1.10.1 saw the same albums of 16 but sampled only positions 0, 5, 10 and 15. Actual destination copies were checked against anonymous source file hashes. Each run processed 192 photos in seven pages. The app only creates a backup for a page with writes. After a process restart and undo, all 1,536 paths and file digests matched in both runs.
+
+| Trials | Version | Filed | Correct | Wrong album | No destination but filed | Review | Precision | Coverage |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1–4, 768 queries | 1.10.1 | 241 | 233 | 3 | 5 | 527 | 96.7% | 31.4% |
+| 1–4, same queries | 1.11.0 | 258 | 254 | 1 | 3 | 510 | 98.4% | 33.6% |
+| 5–6, 384 new queries | 1.10.1 | 136 | 129 | 0 | 7 | 248 | 94.9% | 35.4% |
+| 5–6, same new queries | 1.11.0 | 123 | 122 | 0 | 1 | 261 | 99.2% | 32.0% |
+
+The original trials reuse the earlier 768 queries and share 64 reference images across the four runs. Only the order of the references changes between those runs. Candidate approaches have been compared on this set before. The two new trials use 512 distinct JPEGs disjoint by SHA-256 from 1,816 prior images, with 128 new reference images total. They use highway, open country, street and tall building as destinations and coast, mountain and forest as distractors. All six trials use four destinations, 128 known queries and 64 distractors per trial. They come from one outdoor-scene collection. This gives no estimate for personal libraries, screenshots, faces or events, or for five or six destinations.
+
+In two additional **functional checks** on the emulator, trial 5 gained a coast destination and trial 6 gained both coast and forest. Of 192 queries in each check, 73 and 72 were filed respectively. The written files matched the labels, and undo restored the original paths and digests. These checks reuse the queries above and change the set of valid answers. There is no matched older build for these two configurations. They are excluded from the comparison.
+
+In trial order the automatic counts changed from 63, 51, 69, 58, 61, 75 to 63, 69, 61, 65, 65, 58. Errors changed from 6, 1, 1, 0, 0, 7 to 2, 0, 1, 1, 1, 0. Precision improved in both aggregate comparisons, but there were new errors, and seven fewer correct automatic filings on the new set. Keep originals and review uncertain photos.
+
+**Reproduce locally.** Prepare the earlier manifests and pinned ZIP as described below. Use a new output directory. Run the two last commands for each N from 1 through 6, preserving manifest order within each album. Each paired evaluation uses identical queries for both scorers. The default four-example and `--mixed` evaluations still require four examples per destination.
+
+```sh
+python scripts/prepare-scene-blind.py ../atlas-scene-data ../expanded --expanded
+python scripts/prepare-scene-blind.py ../atlas-scene-data ../expanded --expanded --verify
+python scripts/extract-phone-descriptors.py ../expanded/trial-1.json ../desc-1.json
+node scripts/evaluate-phone-dual.mjs ../desc-1.json test ../report-1.json --expanded
+```
+
+Desktop decoding produced 228 correct out of 234 automatic filings with the old rule and 251 out of 257 with the new rule on trials 1–4. On trials 5–6 it produced 125/136 and 124/125 respectively. Android reads system thumbnails and has a separate inference runtime. Do not pool these measurements or publish the trial photos.
+
 ### Android 1.10 · albums with few examples
 
 In 1.9.1 a single album with fewer than three photos switched the entire scan to MobileNet. With full access, 1.10 keeps the dual comparison when two destination albums each have at least three examples. **All selected albums still compete.** One example can win the ranking or veto another album but cannot authorize an automatic write. A pair needs both examples and must pass the existing duplicate and agreement checks. The stricter 0.92 threshold still applies when any album has fewer than four examples.

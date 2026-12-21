@@ -5,9 +5,10 @@ import { prepareDual } from '../src/dual.js';
 
 const args = process.argv.slice(2);
 const mixed = args.at(-1) === '--mixed';
-if (mixed) args.pop();
+const expanded = args.at(-1) === '--expanded';
+if (mixed || expanded) args.pop();
 const [input, split, output, ...extra] = args;
-const usage = 'Usage: node scripts/evaluate-phone-dual.mjs descriptors.json|- calibration|test [report.json] [--mixed]';
+const usage = 'Usage: node scripts/evaluate-phone-dual.mjs descriptors.json|- calibration|test [report.json] [--mixed|--expanded]';
 if (input === '--help') {
   console.log(usage);
   process.exit(0);
@@ -44,7 +45,7 @@ function counts(records, key) {
   };
 }
 
-function evaluate(data, position = -1, keep = 4) {
+function evaluate(data, position = -1, keep = 4, baseline = false) {
   requireCondition(data?.format === 'album-atlas-phone-dual-v1' && Array.isArray(data.rows),
     'Expected output of extract-phone-descriptors.py');
   const albums = new Map(), queries = [];
@@ -59,8 +60,10 @@ function evaluate(data, position = -1, keep = 4) {
   }
   requireCondition(queries.length, 'No queries in requested split');
   const references = [...albums.values()];
-  requireCondition(references.length === 4 && references.every(a => a.samples.length === 4),
-    'Expected four phone albums with four examples each');
+  const size = expanded ? 16 : 4;
+  requireCondition(references.length === 4 && references.every(a => a.samples.length === size),
+    'Expected four phone albums with ' + size + ' examples each');
+  if (baseline) for (const album of references) album.samples = album.samples.filter((_, i) => i % 5 === 0);
   if (position >= 0) references[position].samples = references[position].samples.slice(0, keep);
   const ids = new Set(references.map(a => a.id));
   const predict = prepareDual(references);
@@ -96,13 +99,21 @@ function evaluateMixed(data) {
   return { summary:trials };
 }
 
+// Use the exact same queries and the nested four-anchor sample for comparison.
+function evaluateExpanded(data) {
+  const original = evaluate(data, -1, 4, true);
+  const current = evaluate(data);
+  return { summary: { original:original.summary, expanded:current.summary },
+    records: current.records.map((row, i) => ({ ...row, originalAuto:original.records[i].auto })) };
+}
+
 try {
   let text = '';
   if (input === '-') {
     process.stdin.setEncoding('utf8');
     for await (const chunk of process.stdin) text += chunk;
   } else text = await readFile(input, 'utf8');
-  const report = (mixed ? evaluateMixed : evaluate)(JSON.parse(text));
+  const report = (mixed ? evaluateMixed : expanded ? evaluateExpanded : evaluate)(JSON.parse(text));
   if (output) await writeFile(output, JSON.stringify(report, null, 2) + '\n', { flag: 'wx' });
   console.log(JSON.stringify(report.summary, null, 2));
 } catch (error) {

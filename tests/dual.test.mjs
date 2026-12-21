@@ -28,6 +28,63 @@ const read = async ({ id, sample }, dual) => {
 };
 const noop = () => {};
 
+function expandedAlbums() {
+  return [1, 2, 3, 4].map(id => ({
+    id: 'album-' + id, samples: Array.from({ length: 16 }, (_, i) => photo(id, i + 1)),
+  }));
+}
+
+test('expanded panels use original sample indices and require every reference', async () => {
+  const expanded = expandedAlbums();
+  const decide = prepareDual(expanded);
+  const query = photo(3, 13);
+  assert.equal(decide(query).sampleIndex, 12);
+  assert.equal(decide(query).auto, 'album-3');
+  assert.equal(decide(photo(7)).auto, null);
+  assert.equal(decide({ ...query, semantic: photo(1, 13).semantic }).auto, null);
+  assert.throws(() => prepareDual(expanded.slice(1)), /scope/);
+  const full = expanded.flatMap(a => a.samples.map((sample, i) => ({
+    id:a.id + ':' + i, path:a.id, sample,
+  })));
+  const wide = { ...plan, refs:full, loose:[{ ...loose[0], sample:query }] };
+  const cache = new Map();
+  let reads = 0;
+  const get = (...args) => { reads++; return read(...args); };
+  const result = await matchLibrary(wide, get, noop, cache);
+  assert.equal(result[0].example, 'album-3:12');
+  assert.equal(result[0].target, 'album-3');
+  await matchLibrary(wide, get, noop, cache);
+  assert.equal(reads, 64 + 2);
+  await assert.rejects(matchLibrary({ ...wide, refs:full.slice(0,-1) }, read, noop), /scope/);
+  expanded[0].samples[15] = query;
+  assert.equal(prepareDual(expanded)(query).auto, null);
+  expanded[0].samples[15] = null;
+  assert.throws(() => prepareDual(expanded), /preview/);
+});
+
+test('one matching quarter, duplicated references and opposed panels cannot file', () => {
+  const anchors = [0, 5, 10, 15];
+  const expanded = expandedAlbums();
+  const query = photo(3, 1);
+  const middle = expanded[2].samples;
+  const first = expanded[0].samples;
+  // All of the evidence in favor of album 3 comes from a single panel.
+  for (let i = 0; i < 16; i++) if (!anchors.includes(i)) middle[i] = photo(7, i+1);
+  let result = prepareDual(expanded)(query);
+  assert.equal(result.suggestionId, 'album-3');
+  assert.equal(result.auto, null);
+  for (let i = 0; i < 16; i++) middle[i] = photo(3, i+1);
+  middle[7] = middle[1];
+  assert.equal(prepareDual(expanded)(query).auto, null);
+  middle[7] = photo(3, 8);
+  // One of the four interleaved panels confidently favors another album.
+  for (const i of [1, 6, 11, 12]) {
+    first[i] = photo(3, i+24);
+    middle[i] = photo(1, i+24);
+  }
+  assert.equal(prepareDual(expanded)(query).auto, null);
+});
+
 test('two independent views, example index and order invariance', () => {
   const decide = prepareDual(albums);
   const hit = decide(photo(3, 2));

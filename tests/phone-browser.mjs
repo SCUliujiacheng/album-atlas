@@ -314,6 +314,17 @@ try {
   assert.match(await page.locator('.one-example').innerText(),/Only one example in Coast/);
   await check('phone-mixed');
   await page.locator('#library details summary').click();
+  await setRole('trip-76','target');
+  await setRole('trip-77','target');
+  assert.equal(await page.locator('.expanded-examples').count(), 0);
+  await setRole('coast','ignore');
+  assert.match(await page.locator('.expanded-examples').innerText(), /16 examples/);
+  assert.ok(!await page.getByText(/Up to 4 examples/).count());
+  await page.locator('#library details summary').click();
+  await check('phone-expanded');
+  await page.locator('#library details summary').click();
+  for (const i of [71,72,73]) await setRole('trip-'+i,'target');
+  assert.equal(await page.locator('.expanded-examples').count(), 0);
   await page.locator('#clear-targets').click();
   await page.locator('#filter-albums').fill('trip-74');
   assert.equal(await page.locator('.album-row:visible').count(),1);

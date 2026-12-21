@@ -79,14 +79,9 @@ function confidence(p, t, c) {
     + .36 * c.cent + .23 * c.second + .26 * c.margin + .04 * c.background;
 }
 
-export function prepareDual(albums) {
-  if (albums.length < 2 || new Set(albums.map(a => a.id)).size !== albums.length ||
-      albums.some(a => !a.id || !Array.isArray(a.samples) || !a.samples.length || a.samples.length > 4) ||
-      albums.filter(a => a.samples.length >= 3).length < 2) throw new Error('scope');
+function scorer(albums, threshold) {
   const profiles = albums.map(profile);
-  const threshold = albums.length < 4 || albums.some(a => a.samples.length < 4) ? .92 : .88;
-  return photo => {
-    const query = normalize(photo);
+  return query => {
     const [best, ...others] = profiles.map(a => rank(query, a)).sort((a, b) => b.mixed.score - a.mixed.score);
     const [p, t, c] = views.slice(0, 3).map(key => evidence(key, best, others));
     const score = confidence(p, t, c);
@@ -98,5 +93,39 @@ export function prepareDual(albums) {
     return { auto, candidate, suggestionId: best.id, runnerUpId: others[0].id,
       sampleIndex: best.sampleIndex, runnerUpSampleIndex: others[0].sampleIndex,
       margin: best.mixed.score - others[0].mixed.score };
+  };
+}
+
+export function prepareDual(albums) {
+  if (albums.length < 2 || new Set(albums.map(a => a.id)).size !== albums.length ||
+      albums.some(a => !a.id || !Array.isArray(a.samples) || !a.samples.length) ||
+      albums.filter(a => a.samples.length >= 3).length < 2) throw new Error('scope');
+  if (albums.every(a => a.samples.length <= 4)) {
+    const threshold = albums.length < 4 || albums.some(a => a.samples.length < 4) ? .92 : .88;
+    const decide = scorer(albums, threshold);
+    return photo => decide(normalize(photo));
+  }
+  if (albums.length < 4 || albums.length > 6 || !albums.every(a => a.samples.length === 16)) {
+    throw new Error('scope');
+  }
+  // The pooled model ranks the thumbnails and vetoes duplicate evidence.
+  // Each smaller panel sees one example from each quarter of the timeline,
+  // with no shared reference. Panel 0 uses positions 0, 5, 10, 15.
+  const pooled = scorer(albums, .94);
+  const slots = [0, 1, 2, 3];
+  const panels = slots.map(i => scorer(albums.map(({id, samples}) => ({
+    id, samples: slots.map(j => samples[4 * j + (i + j) % 4]),
+  })), .88));
+  return photo => {
+    const query = normalize(photo);
+    const result = pooled(query);
+    if (!result.auto) return result;
+    const votes = panels.map(fn => fn(query));
+    const agreed = votes.filter(v => v.suggestionId === result.auto).length;
+    const strong = votes.filter(v => v.auto === result.auto).length;
+    if (agreed < 3 || strong < 2 || votes.some(v => v.auto && v.auto !== result.auto)) {
+      result.auto = null;
+    }
+    return result;
   };
 }

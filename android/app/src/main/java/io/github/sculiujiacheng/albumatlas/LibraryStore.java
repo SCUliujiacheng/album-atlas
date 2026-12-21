@@ -150,6 +150,8 @@ final class LibraryStore {
         runId = CopyRun.create(continuous, deferred);
         useEncoder = false;
         int wellSampled = 0;
+        int smallest = Integer.MAX_VALUE;
+        List<List<Photo>> selected = new ArrayList<>();
         for (Map.Entry<String, List<Photo>> entry : albums.entrySet()) {
             String path = entry.getKey(), role = roles.optString(path);
             List<Photo> items = entry.getValue();
@@ -158,14 +160,19 @@ final class LibraryStore {
             } else if ("target".equals(role) && writable(path)) {
                 destinations.add(path);
                 if (destinations.size() > 24) throw new IOException("tooMany");
-                int samples = Math.min(4, items.size());
-                if (samples >= 3) wellSampled++;
-                for (int n = 0; n < samples; n++) {
-                    Photo p = items.get(samples == 1 ? 0 : n * (items.size() - 1) / (samples - 1));
-                    previews.put(Long.toString(p.id), p);
-                    referencePhotos.put(p.id, p);
-                    references.put(p.json());
-                }
+                selected.add(items);
+                smallest = Math.min(smallest, items.size());
+                if (items.size() >= 3) wellSampled++;
+            }
+        }
+        int cap = ReferencePlan.cap(completeLibrary, selected.size(), smallest);
+        for (List<Photo> items : selected) {
+            int samples = Math.min(cap, items.size());
+            for (int n = 0; n < samples; n++) {
+                Photo p = items.get(ReferencePlan.position(n, samples, items.size()));
+                previews.put(Long.toString(p.id), p);
+                referencePhotos.put(p.id, p);
+                references.put(p.json());
             }
         }
         // Keep small albums in both the ranking and the stale-reference check.

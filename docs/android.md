@@ -1,4 +1,4 @@
-# 相册罗盘 · photos helper Android 1.10.1 测试版
+# 相册罗盘 · photos helper Android 1.11.0 测试版
 
 适用于 Android 11 及以上。安装包内置工作台、示例和三套模型，首次使用即可离线运行。扫描系统媒体库的功能仅在 Android 应用中启用。网页版仍通过文件选择和 ZIP 导出整理副本。
 
@@ -6,7 +6,7 @@
 
 1. 点击「智能整理相册」，授权访问样例照片。要测试撤回，请先在一台空白 Android 模拟器中准备可丢弃的样例。
 2. 展开「散图来源」。相机、截图和下载默认是来源，其他已有的可写图片相册作为目标。可把任一目录改为来源或忽略，也可将 DCIM、Pictures 下有照片的目录设为目标。选择会保存在本机。部分授权时只会看到已获授权的照片。
-3. 检查封面和范围，默认「保留原图」。点击「一键智能分配」，程序从每本目标相册最多抽取 4 张样片，使用离线模型和视觉特征进行比较。低相似度、两个候选难分高下的照片留在原位，可在结果页指定相册再单独分配。每批最多 30 张、24 个目标相册。
+3. 检查封面和范围，默认「保留原图」。点击「一键智能分配」，完整授权且选择 4 至 6 本目标相册、每本至少有 16 张可用照片时，每本均匀取 16 张样片，分四组交叉核对。其他情况每本最多取 4 张。程序使用离线模型和视觉特征进行比较。低相似度、两个候选难分高下的照片留在原位，可在结果页指定相册再单独分配。每批最多 30 张、24 个目标相册。
 4. 若选「移动原图」，系统会在移动前请求确认。只移动 DCIM 和 Pictures 下的照片，下载及其他来源仍复制。重名时跳过移动。只扫描主存储，云端虚拟相册、收藏夹和其他应用内部的逻辑分组不在内。
 5. 在「备份」查看批次、导出备份或撤回。复制模式只移除本次生成且仍能核验的副本。移动模式将未改动的照片放回原目录。发现改动、同名占位、权限变化或文件缺失时保留现场，可以恢复访问后重试。撤回后备份仍在，可手动删除。
 6. 「手动」保留了参考照片、探索分组、去重、裁剪对照、草稿和 ZIP 导出。示例不会自动写入系统相册。
@@ -53,7 +53,7 @@
 
 In Review, choose Keep in place for photos that belong in their current folder. Finish or clear any filing choices first. Select individual photos or the readable photos on this page and confirm. Skip for now leaves a photo in review. Keeping it in place records a local decision without changing or backing up the file. Kept photos are counted separately and skipped during automatic filing and Requeue. Select the source folders and choose Return to review to bring back all accessible kept photos in those folders.
 
-Full library access and at least two destination albums containing three or more photos each enable offline DINOv2 and CLIP comparison. Other albums with one or two examples still participate. In this mode a lone example can veto another album but never triggers filing by itself. With two examples, both must support the match and near-duplicate pairs are rejected. Fewer than two sufficiently populated destinations or partial access retain MobileNet. Requeue older deferrals to run them again. Review by album lets you mark similar suggestions together before confirming. The percentage on completion measures the share actually filed, not accuracy.
+With full library access and 4–6 destination albums each containing at least 16 eligible images, the app compares four independent groups of examples. The first batch may take longer. Other selections use up to four examples per album. Full library access and at least two destination albums containing three or more photos each enable offline DINOv2 and CLIP comparison. Other albums with one or two examples still participate. In this mode a lone example can veto another album but never triggers filing by itself. With two examples, both must support the match and near-duplicate pairs are rejected. Fewer than two sufficiently populated destinations or partial access retain MobileNet. Requeue older deferrals to run them again. Review by album lets you mark similar suggestions together before confirming. The percentage on completion measures the share actually filed, not accuracy.
 
 Preview suggestions processes just one page, even when continuous filing was selected. Tap a thumbnail to compare up to two close matches with their own examples. Choose an album or skip the photo. Skips survive repeated group selections on this page. Include makes a skipped photo eligible without selecting it. Leaving the page discards these edits. Use the plus button for a similar image, choose another album or clear the selection. Only the confirmation button backs up and files selected photos. Unselected photos retain their previous state. Choices are temporary and local to this page. Suggestions is also available beside Review. Direct manual review works without the model.
 

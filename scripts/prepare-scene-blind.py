@@ -11,6 +11,7 @@ import argparse
 import hashlib
 import json
 import os
+import random
 import re
 import tempfile
 import zipfile
@@ -143,6 +144,71 @@ def plan(hashes, prior):
     return files, chosen
 
 
+def expanded_plan(directory, hashes, prior):
+    """Nest the four original anchors in positions 0, 5, 10, 15 of sixteen.
+
+    The first four trials reuse the original queries and share 64 references.
+    The other two use new references and new queries, excluding prior images
+    by byte content even if the archive contains a second copy under another name.
+    """
+    _, additional = plan(hashes, prior)
+    excluded = set(prior.values()) | set(additional.values())
+    frequency = Counter(hashes.values())
+    seed = 'ph-balanced-example-21/'
+    pool = {key: [] for key in KNOWN + UNSEEN}
+    for path, digest in hashes.items():
+        if digest in excluded or frequency[digest] != 1:
+            continue
+        category = PurePosixPath(path).name.split('_', 1)[0].lower()
+        pool[category].append((sha((seed + path).encode('ascii')), path))
+    for values in pool.values():
+        values.sort(reverse=True)
+    files, chosen, fresh = {}, {}, set()
+
+    def save(n, rows):
+        paths = {r['path'] for r in rows}
+        require(len(rows) == len(paths) == 256, f'Invalid trial {n}')
+        require(sum(r['split'] == 'reference' for r in rows) == 64, 'Reference count')
+        require(sum(not r['known'] for r in rows) == 64, 'Unknown count')
+        files[f'trial-{n}.json'] = json_bytes(rows)
+        chosen.update((path, hashes[path]) for path in paths)
+
+    original = [json.loads((directory / f'phone-{n}.json').read_bytes()) for n in range(1, 5)]
+    for i, trial in enumerate(original):
+        rows = []
+        for label in KNOWN:
+            refs = [[r for r in group if r['label'] == label and r['split'] == 'reference']
+                    for group in original]
+            require(all(len(group) == 4 for group in refs), 'Unexpected reference split')
+            rows.extend(refs[(i + j % 4 - j // 4) % 4][j // 4] for j in range(16))
+        rows.extend(r for r in trial if r['split'] == 'test')
+        save(i + 1, rows)
+
+    for n in (5, 6):
+        rows = []
+        for label, count in ([(label, 48) for label in UNSEEN] +
+                             [('coast', 24), ('mountain', 32), ('forest', 8)]):
+            require(len(pool[label]) >= count, f'Insufficient fresh images for {label}')
+            for i in range(count):
+                _, path = pool[label].pop()
+                known = label in UNSEEN
+                fresh.add(hashes[path])
+                rows.append(dict(path=path, label=label, split='reference' if known and i < 16 else 'test',
+                                 known=known))
+        random.Random(127 + n).shuffle(rows)
+        save(n, rows)
+    require(len(fresh) == 512 and not fresh.intersection(excluded), 'Invalid new split')
+    require(len(chosen) == len(set(chosen.values())) == 1344, 'Image reuse outside intended references')
+    files['checks/selected.sha256'] = sums(chosen)
+    files['checks/provenance.json'] = json_bytes({
+        'archive_sha256': ARCHIVE_SHA, 'new_seed': seed, 'new_set_sha256': set_sha(fresh),
+        'prior_set_sha256': set_sha(excluded), 'new_unique': len(fresh), 'prior_unique': len(excluded),
+        'reused_references': 64, 'reused_queries': 768, 'new_references': 128, 'new_queries': 384,
+        'manifests': {name: sha(data) for name, data in files.items() if name.endswith('.json')},
+    })
+    return files, chosen
+
+
 def verify(out, files, chosen):
     for path, data in files.items():
         require((out / path).read_bytes() == data, f'Metadata mismatch: {path}')
@@ -156,6 +222,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('scene_dir', type=Path)
     parser.add_argument('output', type=Path)
+    parser.add_argument('--expanded', action='store_true', help='Prepare four paired and two new 16-example trials')
     parser.add_argument('--verify', action='store_true', help='Rebuild the plan in memory and check existing output')
     args = parser.parse_args()
     out = args.output
@@ -166,7 +233,7 @@ def main():
     with zipfile.ZipFile(source) as archive:
         members, hashes = index_zip(archive)
         prior = read_prior(args.scene_dir, hashes)
-        files, chosen = plan(hashes, prior)
+        files, chosen = expanded_plan(args.scene_dir, hashes, prior) if args.expanded else plan(hashes, prior)
         if args.verify:
             verify(out, files, chosen)
         else:
@@ -184,7 +251,10 @@ def main():
                 verify(stage, files, chosen)
                 require(not os.path.lexists(out), 'Output appeared during preparation')
                 stage.rename(out)
-    print(f'Verified {len(TRIALS)} manifests, {len(chosen)} unique JPEGs, zero overlap with {len(prior)} prior JPEGs.')
+    if args.expanded:
+        print('Verified 4 paired trials with shared references and 2 new trials with 512 fresh images.')
+    else:
+        print(f'Verified {len(TRIALS)} manifests, {len(chosen)} unique JPEGs, zero overlap with {len(prior)} prior JPEGs.')
     print(out / 'checks' / 'provenance.json')
 
 

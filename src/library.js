@@ -362,10 +362,14 @@ export function mountLibrary(t) {
     }
     panel.append(scope, details, strip);
     const selected = albums.filter(a => roles[a.path] === 'target' && a.writable);
+    const expanded = !scan.partial && selected.length >= 4 && selected.length <= 6 &&
+      selected.every(a => a.count >= 16);
     if (!scan.partial && targets <= 24 && selected.filter(a => a.count >= 3).length >= 2) {
       const lone = selected.filter(a => a.count === 1);
       const note = el('p', t('双模型核对照片细节和整体内容，意见不一致时留给你确认。',
         'Two offline models compare detail and content. Disagreements stay in review.'), 'note');
+      if (expanded) note.append(el('span', t('每本取 16 张样片，分成四组交叉核对。首次识别会稍慢。',
+        'Comparing 16 examples per album in four groups. The first pass takes longer.'), 'expanded-examples'));
       if (lone.length) {
         const names = lone.map(a => albumLabel(a.path)).join(t('、', ', '));
         note.append(el('span', t(names + (lone.length === 1 ? '只有一张样片，分配到这本相册需要你确认。' : '各只有一张样片，分配到这些相册需要你确认。'),
@@ -449,8 +453,10 @@ export function mountLibrary(t) {
       const previewButton = button('preview-plan', t('先看分配建议', 'Preview suggestions'),
         () => distribute(false, true), 'button outline');
       previewButton.disabled ||= action.disabled;
-      panel.append(action, previewButton, el('p', t('预览每次最多 30 张，确认前不写入。每本最多取 4 张样片。系统提供的副本和备份可能不含 GPS 信息。',
-        'Preview up to 30 at a time before writing. Up to 4 examples per album. Copies and backups may omit GPS.'), 'note'));
+      panel.append(action, previewButton, el('p', t('预览每次最多 30 张，确认前不写入。',
+        'Preview up to 30 at a time before writing. ') + (expanded ? '' :
+        t('每本最多取 4 张样片。', 'Up to 4 examples per album. ')) +
+        t('系统提供的副本和备份可能不含 GPS 信息。', 'Copies and backups may omit GPS.'), 'note'));
     }
   }
   async function openRecovery(id) {
