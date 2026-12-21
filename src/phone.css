@@ -99,8 +99,17 @@
 .group-heading span { color: var(--muted); font-size: 13px; }
 .group-toggle { flex-shrink: 0; min-height: 44px; padding: 0 2px; border: 0; background: none; color: var(--red-dark); font-size: 14px; font-weight: 650; }
 .review-group:has(.group-toggle[aria-pressed=true]) { border-color: var(--red); background: var(--mint); }
-.group-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(54px, 1fr)); gap: 5px; }
-.group-photos .inspect { padding: 0; border: none; border-radius: 7px; background: #edf0ec; aspect-ratio: 1; min-width: 0; }
+.group-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(65px, 1fr)); gap: 6px; }
+.group-tile { position: relative; min-width: 0; }
+.group-photos .inspect { display: block; width: 100%; padding: 0; border: none; border-radius: 8px; background: #edf0ec; aspect-ratio: 1; min-width: 0; }
+.group-tile[data-state=picked] .inspect::after {
+  content: '✓'; position: absolute; top: 4px; right: 4px; width: 21px; height: 21px;
+  border-radius: 50%; border: 1px solid white; font-size: 14px; font-weight: bold;
+  color: white; background: var(--red); line-height: 19px;
+}
+.group-skip { width: 100%; min-height: 44px; border: 0; color: var(--muted); background: none; padding: 0; font-size: 13px; }
+.group-tile[data-state=skipped] img { opacity: .45; }
+.group-tile[data-state=skipped] .group-skip { color: var(--red-dark); font-weight: 680; }
 .group-photos img { display: block; width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
 .photo-row .inspect, .photo-row > svg { background: #edf0ec; border-radius: 12px; width: min(27vw, 116px); aspect-ratio: 1; border: none; padding: 0; flex-shrink: 0; }
 .photo-row .inspect img { display: block; width: 100%; height: 100%; aspect-ratio: 1; object-fit: cover; border-radius: inherit; }
@@ -112,10 +121,20 @@
 #library .photo-meta .match-strong { color: var(--red); }
 .photo-meta select { width: 100%; max-width: none; background: transparent; font-size: 15px; padding: 6px; border-color: #cdd4ce; }
 .suggest-album { border: 0; background: transparent; min-height: 44px; padding: 4px 0; text-align: left; font-size: 13px; color: var(--red-dark); font-weight: 600; }
-.inspect-photo { padding: 14px; border: none; border-radius: 16px; }
-.inspect-photo img { width: 100%; max-height: 31dvh; object-fit: contain; border-radius: 9px; display: block; }
-.inspect-photo p { overflow-wrap: anywhere; margin: 7px 0 13px; font-size: 14px; line-height: 1.4; }
-.inspect-photo button { display: block; margin: 0 0 10px auto; }
+.inspect-photo { padding: 0 14px 14px; border: none; border-radius: 18px; overscroll-behavior: contain; }
+.inspect-heading { position: sticky; top: 0; z-index: 1; background: var(--paper); display: flex; align-items: center; justify-content: space-between; min-height: 52px; }
+.inspect-heading button { color: var(--red-dark); padding: 0 5px; }
+.inspect-photo img { width: 100%; max-height: 28dvh; object-fit: contain; border-radius: 10px; display: block; }
+.inspect-photo p { overflow-wrap: anywhere; margin: 7px 0 12px; font-size: 14px; line-height: 1.4; }
+.inspect-photo .inspect-filename, .inspect-photo .inspect-hint { text-align: center; font-size: 12px; }
+.inspect-samples { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; }
+.inspect-sample { display: flex; flex-direction: column; padding: 8px; background: var(--sheet); border: 1px solid var(--rule); border-radius: 12px; }
+.inspect-sample img { height: clamp(74px, 16dvh, 148px); border-radius: 6px; }
+.inspect-sample p { margin: 8px 0; font-size: 13px; color: var(--ink); }
+.inspect-pick { margin-top: auto; background: var(--mint); color: var(--red-dark); font-size: 14px; font-weight: 650; border: 0; border-radius: 8px; min-height: 44px; }
+.inspect-pick[aria-pressed=true] { color: white; background: var(--red); }
+.inspect-photo .inspect-skip { width: 100%; margin-top: 6px; }
+.inspect-photo .inspect-hint { margin: 0; }
 .commit-bar { position: sticky; bottom: 66px; background: var(--paper); padding: 9px 0; border-top: 1px solid var(--rule); z-index: 2; }
 #file-picked { width: 100%; font-size: 16px; min-height: 48px; }
 #import-backup, #confirm-recovery { width: 100%; margin-top: 6px; min-height: 48px; font-size: 16px; }

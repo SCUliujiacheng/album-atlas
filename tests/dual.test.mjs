@@ -39,6 +39,36 @@ test('two independent views, example index and order invariance', () => {
   assert.equal(prepareDual(albums.slice(0, 2).map(a => ({ ...a, samples: a.samples.slice(0, 3) })))(photo(1)).auto, 'album-1');
 });
 
+test('dual close calls reuse each album’s nearest mixed-view thumbnail, never just the semantic match', async () => {
+  const a = { id: 'A', samples: [photo(1, 1), photo(1, 2), photo(1, 3)] };
+  const b = { id: 'B', samples: [photo(1, 3), photo(1, 1), photo(1, 2)] };
+  // The last sample wins on the mixed view despite being last on semantics.
+  b.samples[2].patch[14] = .15;
+  b.samples[2].semantic = photo(2).semantic;
+  const query = photo(1, 2);
+  const decision = prepareDual([b, a])(query);
+  assert.equal(decision.auto, null);
+  assert.equal(decision.candidate, null);
+  assert.equal(decision.suggestionId, 'A');
+  assert.equal(decision.sampleIndex, 1);
+  assert.equal(decision.runnerUpId, 'B');
+  assert.equal(decision.runnerUpSampleIndex, 2);
+  assert.ok(Math.abs(decision.margin - .0029553765202319227) < 1e-12);
+  const examples = [b, a].flatMap(({id, samples}) => samples.map((sample, i) => ({
+    id: id + i, path: id, sample,
+  })));
+  const page = { dual: true, refs: examples, loose: [{id: 'q', sample: query}] };
+  const seen = [];
+  const [row] = await matchLibrary(page, (item, dual) => {
+    seen.push(item.id);
+    return read(item, dual);
+  }, noop);
+  assert.deepEqual(seen, ['B0', 'B1', 'B2', 'A0', 'A1', 'A2', 'q']);
+  assert.deepEqual([row.suggestion, row.example, row.alternative, row.alternativeExample], ['A', 'A1', 'B', 'B2']);
+  assert.equal(row.strength, 'weak');
+  assert.equal(row.target, null);
+});
+
 test('a tie, a duplicate sample or a near-copy in a competing album blocks automatic writes', () => {
   const [a, b] = albums;
   assert.equal(prepareDual([a, { ...a, id: 'tie' }])(photo(1)).auto, null);

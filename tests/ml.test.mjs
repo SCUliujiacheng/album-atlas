@@ -22,6 +22,28 @@ test('classification is scale invariant, leaves ambiguous or unfamiliar photos f
   assert.equal(classify([1, 0], [album('bad-size', [7]), album('ok', [3, 0])]).albumId, 'ok');
 });
 
+test('both nearest examples point into original albums without changing the scores after invalid samples', () => {
+  const query = [1, 0];
+  const a = album('A', [4, 3], [1, 0], [3, 4]);
+  const b = album('B', [3, 4], [4, 3], [1, .1]);
+  const result = classify(query, [b, a]);
+  assert.equal(result.suggestionId, 'A');
+  assert.equal(result.sampleIndex, 1);
+  assert.equal(result.runnerUpId, 'B');
+  assert.equal(result.runnerUpSampleIndex, 2);
+  assert.equal(result.albumId, null);
+  assert.equal(result.nearest, 1);
+  assert.ok(Math.abs(result.score - .8909447252246083) < 1e-12);
+  assert.ok(Math.abs(result.margin - .005909869482727315) < 1e-12);
+  const skipped = classify(query, [
+    album('A', [NaN, 0], ...a.vectors), album('empty', [0, 0]), album('B', [8], [0, 0], ...b.vectors),
+  ]);
+  assert.deepEqual(skipped, { ...result, sampleIndex: 2, runnerUpSampleIndex: 4 });
+  const only = classify(query, [a, album('bad', [NaN, 1])]);
+  assert.equal(only.runnerUpId, null);
+  assert.equal(only.runnerUpSampleIndex, null);
+});
+
 test('visual-only records trigger the same common space for every candidate', () => {
   const query = learned(2, 1);
   const conflicting = [album('appearance', learned(-1, 1)), album('semantics', learned(2, 7))];

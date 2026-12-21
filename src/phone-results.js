@@ -68,14 +68,48 @@ export function renderPhotos({ panel, results, targets, albumLabel, t, el, busy,
     const close = el('button', t('关闭', 'Close'), 'button quiet');
     close.onclick = () => dialog.close();
     dialog.setAttribute('aria-label', row.name);
-    dialog.append(close);
-    for (const [src, title] of [[row.thumb, (row.path || '') + row.name],
-      [row.example, t('最相似的样片 · ', 'Closest example · ') + (row.suggestion ? albumLabel(row.suggestion) : '')]]) {
-      if (!src) continue;
+    const header = el('div', '', 'inspect-heading');
+    const editable = !busy && !row.target && !row.applied && !row.conflict && !row.unreadable;
+    header.append(el('strong', t('对照照片', 'Compare photos')), close);
+    const photo = el('img');
+    photo.src = row.thumb;
+    photo.alt = row.name;
+    dialog.append(header, photo, el('p', (row.path || '') + row.name, 'inspect-filename'));
+    const samples = el('div', '', 'inspect-samples');
+    function decide(path) {
+      if (!dialog.open || !editable || (path && !targets.includes(path))) return;
+      dialog.close();
+      choose(row, path);
+    }
+    for (const [path, src, caption] of [
+      [row.suggestion, row.example, t('最相似的样片 · ', 'Closest example · ')],
+      [row.alternative, row.alternativeExample, t('另一候选 · ', 'Also close · ')],
+    ]) {
+      if (!src || !path || !targets.includes(path)) continue;
+      const card = el('div', '', 'inspect-sample');
+      const name = albumLabel(path);
       const image = el('img');
       image.src = src;
-      image.alt = title;
-      dialog.append(image, el('p', title));
+      image.alt = name;
+      card.append(image, el('p', caption + name));
+      if (editable) {
+        const picked = row.choice === path;
+        const pick = el('button', picked ? t('已选择', 'Selected') : t('选这本', 'Choose'), 'inspect-pick');
+        pick.type = 'button';
+        pick.setAttribute('aria-pressed', String(picked));
+        pick.setAttribute('aria-label', pick.textContent + ' · ' + name);
+        pick.onclick = () => decide(path);
+        card.append(pick);
+      }
+      samples.append(card);
+    }
+    if (samples.childElementCount) dialog.append(samples);
+    if (editable && (samples.childElementCount || row.choice)) {
+      const skip = el('button', t('跳过这张', 'Skip this photo'), 'button quiet inspect-skip');
+      skip.type = 'button';
+      skip.onclick = () => decide('');
+      dialog.append(skip, el('p', t('这里只修改选择，确认分配后才会写入相册。',
+        'This only changes your selection. Confirm filing to save.'), 'inspect-hint'));
     }
     dialog.onclose = () => dialog.remove();
     document.body.append(dialog);
@@ -98,6 +132,8 @@ export function renderPhotos({ panel, results, targets, albumLabel, t, el, busy,
   // An explicit individual choice, including "Unchanged", leaves the group.
   function choose(r, path) {
     delete r.groupChoice;
+    if (!path && r.strength === 'similar') r.skipGroup = true;
+    else delete r.skipGroup;
     r.choice = path;
     r.edited = true;
     update();
@@ -108,7 +144,7 @@ export function renderPhotos({ panel, results, targets, albumLabel, t, el, busy,
     const path = r.suggestion;
     if (!path || !targets.includes(path) || r.strength !== 'similar' || !r.thumb ||
         r.unreadable || r.conflict || r.applied || r.target) continue;
-    if (r.groupChoice !== path && (r.edited || r.choice)) continue;
+    if (!r.skipGroup && r.groupChoice !== path && (r.edited || r.choice)) continue;
     if (r.choice && r.choice !== path) continue;
     if (!groups.has(path)) groups.set(path, []);
     groups.get(path).push(r);
@@ -116,18 +152,19 @@ export function renderPhotos({ panel, results, targets, albumLabel, t, el, busy,
   const review = el('div', '', 'album-review');
   for (const [path, rows] of groups) {
     if (rows.length < 2) continue;
-    const selected = rows.every(r => r.choice === path);
+    const eligible = rows.filter(r => !r.skipGroup);
+    const selected = !!eligible.length && eligible.every(r => r.choice === path);
     const group = el('div', '', 'review-group');
     const heading = el('div', '', 'group-heading');
     const name = albumLabel(path);
-    const count = rows.length + t(' 张', ' photos');
+    const count = eligible.length + t(' 张', eligible.length === 1 ? ' photo' : ' photos');
     const toggle = el('button', selected ? t('取消整组', 'Deselect group') : t('选择整组', 'Select group'), 'group-toggle');
     toggle.type = 'button';
-    toggle.disabled = busy;
+    toggle.disabled = busy || !eligible.length;
     toggle.setAttribute('aria-label', toggle.textContent + ' · ' + name + ' · ' + count);
     toggle.setAttribute('aria-pressed', String(selected));
     toggle.onclick = () => {
-      for (const r of rows) {
+      for (const r of eligible) {
         r.choice = selected ? '' : path;
         r.edited = !selected;
         if (selected) delete r.groupChoice;
@@ -137,14 +174,30 @@ export function renderPhotos({ panel, results, targets, albumLabel, t, el, busy,
     };
     heading.append(el('strong', name), el('span', count), toggle);
     const grid = el('div', '', 'group-photos');
-    grid.append(...rows.map(thumbnail));
+    for (const r of rows) {
+      const tile = el('div', '', 'group-tile');
+      const skip = el('button', r.skipGroup ? t('恢复', 'Include') : t('跳过', 'Skip'), 'group-skip');
+      skip.type = 'button';
+      skip.disabled = busy;
+      skip.setAttribute('aria-label', skip.textContent + ' · ' + r.name);
+      tile.dataset.state = r.skipGroup ? 'skipped' : r.choice ? 'picked' : 'available';
+      skip.onclick = () => {
+        if (!r.skipGroup) return choose(r, '');
+        // Rejoining only allows the next group selection. Never pick implicitly.
+        delete r.skipGroup;
+        r.edited = false;
+        update();
+      };
+      tile.append(thumbnail(r), skip);
+      grid.append(tile);
+    }
     group.append(heading, grid);
     review.append(group);
   }
   if (review.childElementCount) {
     review.prepend(el('h3', t('按相册核对', 'Review by album')), el('p',
-      t('点照片对照样片。整组选择后，仍需确认才会分配。',
-        'Tap to compare with an example. Selecting a group only marks photos. Confirm to file.'), 'note'));
+      t('点照片对照样片。跳过的照片不会随整组选中，确认分配后才会写入。',
+        'Tap to compare. Skipped photos stay out of group selections. Confirm to file.'), 'note'));
     panel.append(review);
   }
 

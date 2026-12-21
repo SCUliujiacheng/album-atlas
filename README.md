@@ -4,11 +4,11 @@
 
 [Android 测试版使用与构建说明](docs/android.md) · [照片与备份说明](docs/android-privacy.md)
 
-**Android 1.10.0** 在手机上用两个离线模型交叉核对散图。完整授权后，只要有两本目标相册各有至少 3 张样片，加入小相册也能继续使用双模型。双模型下，只有 1 张样片的相册需要手动确认。支持按相册成组核对建议、一键整理、整次撤回连续复制或只撤回其中一批。没有合适去向的照片可标为「已核对，留在原位」，以后也能重新加入待确认。旧版待确认的照片可用「重新识别」再整理。卸载前请导出备份 ZIP，方便找回原件。[实测与适用条件](docs/model-evaluation.md#android-filing-and-preview)
+**Android 1.10.1** 在手机上用两个离线模型交叉核对散图。完整授权后，只要有两本目标相册各有至少 3 张样片，加入小相册也能继续使用双模型。双模型下，只有 1 张样片的相册需要手动确认。可并排对照两个候选相册的样片，跳过单张再整组选取，支持按相册成组核对建议、一键整理、整次撤回连续复制或只撤回其中一批。没有合适去向的照片可标为「已核对，留在原位」，以后也能重新加入待确认。旧版待确认的照片可用「重新识别」再整理。卸载前请导出备份 ZIP，方便找回原件。[实测与适用条件](docs/model-evaluation.md#android-filing-and-preview)
 
 一键分配默认保留原图。也可「先看分配建议」，对照已有相册中的样片，改选相册或留在原位。预览不会写入。确认后先备份，再处理选中的照片。[四组样片实测](docs/model-evaluation.md#android-filing-and-preview)
 
-**Android 1.10.0** cross-checks album matches using two offline models. With full access and two albums of at least three photos each, smaller albums can stay in the comparison. A lone example in this mode requires manual confirmation. Review suggestions by album, keep photos without a matching album in place, or return them to review later. Undo an entire copy run or one batch. Export backups before uninstalling to recover originals later. Only the original installation can undo its own filing actions. [Setup, storage limits and recovery](docs/android.md)
+**Android 1.10.1** cross-checks album matches using two offline models. With full access and two albums of at least three photos each, smaller albums can stay in the comparison. A lone example in this mode requires manual confirmation. Compare two close matches side by side and skip individual photos before choosing a group. Review suggestions by album, keep photos without a matching album in place, or return them to review later. Undo an entire copy run or one batch. Export backups before uninstalling to recover originals later. Only the original installation can undo its own filing actions. [Setup, storage limits and recovery](docs/android.md)
 
 [**打开相册罗盘**](https://sculiujiacheng.github.io/album-atlas/) · [English guide](#english-guide) · [模型实测](docs/model-evaluation.md) · [报告问题](https://github.com/SCUliujiacheng/album-atlas/issues)
 

@@ -107,6 +107,34 @@ test('comparison thumbnail belongs to the nearest example of the winning album',
   assert.equal(row.target,'Lake');
   assert.equal(row.example,'photo-2');
   assert.equal(row.strength,'strong');
+  assert.equal(row.alternative,null);
+  assert.equal(row.alternativeExample,null);
+});
+
+test('basic close calls reuse cached thumbnails from separate albums and never guess a missing example', async () => {
+  const refs = [
+    { id: 'lake', path: 'Lake', vector: [1, 0] },
+    { id: 'invalid', path: 'Hill', vector: [0, 0] },
+    { id: 'hill', path: 'Hill', vector: [0, 1] },
+  ];
+  const page = { refs, loose: [{ id: 'both', vector: [1, 1] }] };
+  const cache = new Map(), calls = [];
+  const read = async ({ id, vector }) => {
+    calls.push(id);
+    return { vector, thumb: id + '.jpg' };
+  };
+  const [tie] = await matchLibrary(page, read, () => {}, cache);
+  assert.deepEqual([tie.suggestion, tie.example, tie.alternative, tie.alternativeExample],
+    ['Lake', 'lake.jpg', 'Hill', 'hill.jpg']);
+  assert.equal(tie.target, null);
+  assert.equal(tie.strength, 'weak');
+  delete cache.get('hill').thumb;
+  const [missing] = await matchLibrary(page, read, () => {}, cache);
+  assert.deepEqual(missing, { ...tie, alternativeExample: null });
+  const [single] = await matchLibrary({ ...page, refs: refs.slice(0, 2) }, read, () => {}, cache);
+  assert.equal(single.alternative, null);
+  assert.equal(single.alternativeExample, null);
+  assert.deepEqual(calls, ['lake', 'invalid', 'hill', 'both', 'both', 'both']);
 });
 
 test('stop at the last inference cancels the whole uncommitted page', async () => {

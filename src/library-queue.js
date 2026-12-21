@@ -57,6 +57,7 @@ export async function matchLibrary(plan, read, progress, cache = new Map()) {
     results.push({ ...item, thumb: decoded.thumb, target, suggestion: result.suggestionId,
       strength: target ? 'strong' : candidate ? 'similar' : 'weak',
       alternative: closeCall ? result.runnerUpId : null,
+      alternativeExample: closeCall ? training.get(result.runnerUpId)?.thumbs[result.runnerUpSampleIndex] ?? null : null,
       example: training.get(result.suggestionId)?.thumbs[result.sampleIndex] });
   }
   return results;

@@ -131,6 +131,55 @@ try {
   }, photos);
   assert.deepEqual(grouped, {groups:1, images:3, comparison:2, picked:true, cleared:['Forest','',''],
     reselected:['Forest','Coast','Coast'], preserved:true});
+  // Review a close call and protect explicit skips without touching the bridge.
+  await page.evaluate(async photos => {
+    const { renderPhotos } = await import('/src/phone-results.js');
+    const el = (tag, text = '', cls = '') => Object.assign(document.createElement(tag), {textContent:text, className:cls});
+    const panel = el('div');
+    panel.id = 'choice-check';
+    document.body.prepend(panel);
+    const src = i => 'data:image/jpeg;base64,' + photos[i];
+    const results = [0, 1, 2, 3].map(i => ({ name:'review-'+i+'.jpg', thumb:src(i%3), strength:'similar',
+      suggestion:'Coast', choice:'', example:src(0), alternative:'Forest', alternativeExample:src(1) }));
+    results.push({ ...results[0], name:'previous.jpg', applied:true, target:'Coast' });
+    const update = () => {
+      panel.replaceChildren();
+      renderPhotos({panel, results, el, targets:['Coast','Forest'], albumLabel:p=>p, t:cn=>cn, busy:false, update});
+    };
+    update();
+  }, photos);
+  const sandbox = page.locator('#choice-check');
+  const choices = () => sandbox.locator('.photo-row select').evaluateAll(nodes=>nodes.map(n=>n.value));
+  const skip = sandbox.locator('.group-skip'), group = sandbox.locator('.group-toggle');
+  await skip.first().click();
+  await group.click();
+  assert.deepEqual(await choices(),['','Coast','Coast','Coast']);
+  await skip.nth(1).click();
+  await group.click();
+  assert.deepEqual(await choices(),['','','','']);
+  await group.click();
+  assert.deepEqual(await choices(),['','','Coast','Coast']);
+  await skip.first().click();
+  assert.deepEqual(await choices(),['','','Coast','Coast']);
+  await sandbox.locator('.group-photos .inspect').nth(2).click();
+  const modal = page.locator('.inspect-photo[open]');
+  assert.deepEqual(await modal.locator('img').evaluateAll(nodes=>nodes.map(n=>n.alt)),['review-2.jpg','Coast','Forest']);
+  assert.equal(await modal.locator('.inspect-pick[aria-pressed=true]').count(),1);
+  await check('phone-compare');
+  await modal.locator('.inspect-pick').nth(1).click();
+  assert.deepEqual(await choices(),['','','Forest','Coast']);
+  await group.click();
+  assert.deepEqual(await choices(),['Coast','','Forest','Coast']);
+  await sandbox.locator('.group-photos .inspect').first().click();
+  await modal.locator('.inspect-skip').click();
+  await skip.last().click();
+  assert.ok(await group.isDisabled());
+  assert.deepEqual(await choices(),['','','Forest','']);
+  await sandbox.locator('.photo-row .inspect').last().click();
+  assert.equal(await modal.locator('.inspect-pick, .inspect-skip').count(),0);
+  await page.evaluate(()=>window.atlasBack());
+  await sandbox.evaluate(node=>node.remove());
+  assert.deepEqual(await writes(),[]);
   // A full page must scroll inside the dialog. Shrinking the tracks can hide
   // the bottom half of every tile behind the next row on a short screen.
   await page.evaluate(async photos => {

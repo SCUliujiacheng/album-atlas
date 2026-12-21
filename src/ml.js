@@ -46,8 +46,16 @@ function projectTogether(vectors) {
 export function classify(queryVector, albums = []) {
   const empty = { albumId: null, suggestionId: null, score: 0, margin: 0 };
   if (!valid(queryVector, queryVector?.length)) return empty;
-  const candidates = albums.map(album => ({ id: album.id, samples: (album.vectors || []).filter(v => valid(v, queryVector.length)) }))
-    .filter(album => album.id != null && album.samples.length > 0);
+  // Thumbnails use the original sample order, even if a damaged vector is skipped.
+  const candidates = albums.map(album => {
+    const samples = [], indices = [];
+    for (const [index, vector] of (album.vectors || []).entries()) {
+      if (!valid(vector, queryVector.length)) continue;
+      samples.push(vector);
+      indices.push(index);
+    }
+    return { id: album.id, samples, indices };
+  }).filter(album => album.id != null && album.samples.length > 0);
   if (!candidates.length) return empty;
 
   // Rank every candidate in one common space, including after a device or backend change.
@@ -61,7 +69,7 @@ export function classify(queryVector, albums = []) {
     const nearest = [...similarities].sort((a, b) => b - a).slice(0, 2);
     const neighbors = nearest.reduce((sum, x) => sum + x, 0) / nearest.length;
     return { id: album.id, score: 0.75 * neighbors + 0.25 * dot(query, mean(samples)),
-      nearest: nearest[0], sampleIndex: similarities.indexOf(nearest[0]) };
+      nearest: nearest[0], sampleIndex: album.indices[similarities.indexOf(nearest[0])] };
   }).sort((a, b) => b.score - a.score);
   const best = ranking[0];
   const margin = best.score - (ranking[1]?.score ?? 0);
@@ -70,7 +78,8 @@ export function classify(queryVector, albums = []) {
   const scoreGate = ranking.length === 1 ? Math.max(minScore, 0.78) : minScore;
   const accepted = best.score >= scoreGate && margin >= (visualOnly ? 0.08 : 0.10);
   return { albumId: accepted ? best.id : null, suggestionId: best.id, score: best.score, margin,
-    nearest: best.nearest, sampleIndex: best.sampleIndex, runnerUpId: ranking[1]?.id ?? null };
+    nearest: best.nearest, sampleIndex: best.sampleIndex, runnerUpId: ranking[1]?.id ?? null,
+    runnerUpSampleIndex: ranking[1]?.sampleIndex ?? null };
 }
 
 /** Deterministic cosine k-means with farthest-first seeds. Indices match the input order. */

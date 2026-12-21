@@ -96,6 +96,7 @@ export function prepareDual(albums) {
     const auto = best.count >= 2 && agrees && !contested && !best.repeated && score >= threshold ? best.id : null;
     const candidate = !contested && p.margin > .03 && c.margin > 0 && score >= .75 ? best.id : null;
     return { auto, candidate, suggestionId: best.id, runnerUpId: others[0].id,
-      sampleIndex: best.sampleIndex, margin: best.mixed.score - others[0].mixed.score };
+      sampleIndex: best.sampleIndex, runnerUpSampleIndex: others[0].sampleIndex,
+      margin: best.mixed.score - others[0].mixed.score };
   };
 }
