@@ -128,7 +128,10 @@ final class LibraryChannel {
                         return;
                     case "next": reply(store.next()); return;
                     case "defer": reply(store.defer(request.getJSONArray("ids"))); return;
-                    case "keepReviewed": reply(store.keepReviewed(request.optJSONArray("ids"))); return;
+                    case "keepReviewed":
+                        reply(store.keepReviewed(request.optJSONArray("ids"),
+                                ReviewQueue.continueReview(request.opt("continueReview"))));
+                        return;
                     case "reopenKept": reply(store.reopenKept(request.getJSONObject("roles"))); return;
                     case "resetReview": reply(store.resetReview(request.getJSONObject("roles"))); return;
                     case "thumb": reply(store.thumbnail(request.getString("id"), false)); return;

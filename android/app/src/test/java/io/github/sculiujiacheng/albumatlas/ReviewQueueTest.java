@@ -63,6 +63,47 @@ public final class ReviewQueueTest {
         assertThrows(IOException.class, () -> ReviewQueue.select(true, Collections.singletonList("1"), page));
     }
 
+    @Test public void onlyAnExplicitBooleanEnablesContinuation() throws Exception {
+        assertFalse(ReviewQueue.continueReview(null));
+        assertFalse(ReviewQueue.continueReview(false));
+        assertTrue(ReviewQueue.continueReview(true));
+        for (Object malformed : Arrays.asList("true", "false", 1, 0, new Object())) {
+            assertThrows(IOException.class, () -> ReviewQueue.continueReview(malformed));
+        }
+    }
+
+    @Test public void canContinueWithExactlyTheRemainingInputsAfterFiling() throws Exception {
+        Set<String> page = new LinkedHashSet<>();
+        for (int i = 1; i <= 30; i++) page.add(Integer.toString(i));
+        List<String> all = new ArrayList<>(page);
+        assertEquals(page, ReviewQueue.select(true, all, page, true, true));
+        page.removeAll(all.subList(0, 8)); // applied()
+        assertThrows(IOException.class, () -> ReviewQueue.select(true, all, page, true, true));
+        List<String> remaining = new ArrayList<>(page);
+        Collections.reverse(remaining);
+        assertEquals(page, ReviewQueue.select(true, remaining, page, true, true));
+        assertEquals(22, page.size());
+        page.clear(); // The store consumes the inputs only after the transaction succeeds.
+        assertThrows(IOException.class, () -> ReviewQueue.select(true, remaining, page, true, true));
+        assertThrows(IOException.class, () -> ReviewQueue.select(true, remaining, page, false, true));
+    }
+
+    @Test public void invalidContinuationCannotConsumeAnyInputsOrFallBackToPartialKeep() throws Exception {
+        List<String> all = Arrays.asList("1", "2");
+        Set<String> page = new LinkedHashSet<>(all);
+        assertThrows(IOException.class, () -> ReviewQueue.select(false, all, page, true, true));
+        assertThrows(IOException.class, () -> ReviewQueue.select(true, all, page, true, false));
+        assertThrows(IOException.class, () -> ReviewQueue.select(true, Collections.emptyList(), page, true, true));
+        assertThrows(IOException.class, () -> ReviewQueue.select(true, Collections.singletonList("1"), page, true, true));
+        for (Object invalid : Arrays.asList("1", "3", 2, null)) {
+            assertThrows(IOException.class, () -> ReviewQueue.select(true, Arrays.asList("1", invalid), page, true, true));
+        }
+        assertEquals(all, new ArrayList<>(page));
+        assertEquals(Collections.singleton("1"),
+                ReviewQueue.select(true, Collections.singletonList("1"), page, false, true));
+        assertEquals(page, ReviewQueue.select(true, all, page, false, false));
+    }
+
     @Test public void rejectsMoreThanThirtyEvenIfTheCallerSuppliesALargerPage() {
         Set<String> page = new LinkedHashSet<>();
         for (int i = 1; i <= 31; i++) page.add(Integer.toString(i));

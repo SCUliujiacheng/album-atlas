@@ -2,7 +2,7 @@ import { icon } from './phone-icons.js';
 
 // This selection is separate from filing. Nothing is preselected and closing
 // the dialog discards its state. Only visible, readable review rows qualify.
-export function chooseKept({ rows, t, el, save }) {
+export function chooseKept({ rows, t, el, save, hasNext = false }) {
   const dialog = el('dialog', '', 'keep-review');
   const title = t('已核对，留在原位', 'Keep in place');
   dialog.setAttribute('aria-label', title);
@@ -15,11 +15,20 @@ export function chooseKept({ rows, t, el, save }) {
   all.id = 'keep-all';
   const submit = el('button', '', 'button primary');
   submit.id = 'confirm-keep';
+  const advance = el('input');
+  advance.type = 'checkbox';
+  advance.id = 'keep-continue';
+  const option = el('label', '', 'keep-next');
+  option.append(advance, el('span', t('本页全部核对后，继续下一批', 'Continue when this page is complete')));
   const selected = new Set();
   function update() {
     const n = selected.size;
     submit.disabled = !n;
-    submit.textContent = t('确认留在原位 · ' + n + ' 张', 'Keep in place · ' + n);
+    advance.disabled = !hasNext || n !== rows.length;
+    if (advance.disabled) advance.checked = false;
+    submit.textContent = advance.checked
+      ? t('留原位并继续 · ' + n + ' 张', 'Keep & continue · ' + n)
+      : t('确认留在原位 · ' + n + ' 张', 'Keep in place · ' + n);
     all.textContent = n === rows.length ? t('取消全选', 'Deselect all') : t('本页全选', 'Select page');
     for (const [i, tile] of [...grid.children].entries()) {
       tile.setAttribute('aria-pressed', String(selected.has(rows[i].id)));
@@ -40,6 +49,7 @@ export function chooseKept({ rows, t, el, save }) {
     };
     grid.append(tile);
   }
+  advance.onchange = update;
   all.onclick = () => {
     if (selected.size === rows.length) selected.clear();
     else for (const row of rows) selected.add(row.id);
@@ -48,12 +58,14 @@ export function chooseKept({ rows, t, el, save }) {
   submit.onclick = () => {
     if (!dialog.open || !selected.size) return;
     dialog.close();
-    save([...selected]);
+    save([...selected], hasNext && advance.checked && selected.size === rows.length);
   };
   const footer = el('div', '', 'keep-toolbar');
   footer.append(all, submit);
   dialog.append(header, el('p', t('选中的照片将移出待确认。原文件不变，可在整理范围中重新加入。',
-    'Selected photos leave review. Files stay unchanged. Return them to review from the album screen.'), 'note'), grid, footer);
+    'Selected photos leave review. Files stay unchanged. Return them to review from the album screen.'), 'note'), grid);
+  if (hasNext) dialog.append(option);
+  dialog.append(footer);
   update();
   dialog.onclose = () => dialog.remove();
   document.body.append(dialog);

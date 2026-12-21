@@ -33,6 +33,28 @@ try {
     };
     window.filedAll = () => { albums.splice(0,3); };
     window.actions = [];
+    // A separate two-page plan. Re-scan sees durable keeps even if next fails.
+    window.startReviewTest = scenario => {
+      const path = 'Pictures/Screenshots/';
+      const queue = ['101','102','103'].map(id => ({id, name:'review-'+id+'.jpg', path}));
+      const refs = [{id:'example',path:'Pictures/Trip-74/'}];
+      const albums = [{path,count:3,review:3,writable:true},{path:refs[0].path,count:1,writable:true}];
+      window.reviewReply = request => {
+        if (request.action === 'keepReviewed') {
+          const kept = request.ids.length;
+          Object.assign(albums[0], {review:queue.length-kept,kept});
+          return {kept,canContinue:request.continueReview === true && scenario !== 'stale'};
+        }
+        return {
+          authorize:{albums}, scan:{albums,hasFiledPhotos:true}, covers:{covers:[photos[0]]},
+          prepare:request.review ? {offset:0,total:3,refs,loose:queue.slice(0,2)} : {error:'unexpected'},
+          next:scenario === 'fail-next' ? {error:'stale'} : {offset:2,total:3,refs,loose:queue.slice(2)},
+          thumb:scenario === 'unreadable' && request.id === '102' ? {error:'unreadable'} : {jpeg:photos[0]},
+          apply:{applied:0,ids:[],moved:[]},
+        }[request.action] || {error:'unexpected'};
+      };
+      return window.actions.length;
+    };
     const examples = [{id:'x',path:'Pictures/Coast/'},{id:'y',path:'Pictures/Forest/'}];
     const recovery = {
       token:'test-preview', id:'1788888800000',
@@ -45,6 +67,7 @@ try {
     port1.onmessage = ({data}) => {
       const request = JSON.parse(data);
       window.actions.push(request);
+      if (window.reviewReply) return port1.postMessage(JSON.stringify(window.reviewReply(request)));
       if (request.action === 'keepReviewed') Object.assign(albums[1], { review:1, kept:1 });
       if (request.action === 'reopenKept') Object.assign(albums[1], { review:2, kept:0 });
       const reply = {
@@ -416,8 +439,114 @@ try {
   await page.locator('#reset-backups').click();
   await page.locator('#reset-backups').waitFor({state:'detached'});
   assert.equal(await groupUndo.count(),0);
+
+  // Keeping a page is an explicit choice, independent of whether we ask for suggestions.
+  const keep = page.locator('#keep-reviewed:enabled');
+  const selectPage = page.locator('#keep-all');
+  const advance = page.locator('#keep-continue');
+  const saveKeep = page.locator('#confirm-keep');
+  let start;
+  const calls = () => page.evaluate(i => window.actions.slice(i), start);
+  const operations = async () => (await calls()).filter(r =>
+    !['authorize','covers','prepare','thumb','scan'].includes(r.action));
+  const keptPage = {action:'keepReviewed',ids:['101','102']};
+  const keepAndNext = [{...keptPage,continueReview:true},{action:'next'}];
+  const beginReview = async (scenario, entry = 'review-photos') => {
+    start = await page.evaluate(s => window.startReviewTest(s), scenario);
+    await page.locator('#tab-album').click();
+    await page.locator('#read-library:enabled').click();
+    await page.locator('#'+entry+':enabled').click();
+    if (entry === 'suggest-review') {
+      await page.locator('#file-picked:enabled').waitFor();
+      await page.locator('#clear-picks').click();
+    }
+    await keep.waitFor();
+  };
+  const continueReview = async () => {
+    await keep.click();
+    await selectPage.click();
+    assert.equal(await advance.isChecked(),false);
+    await advance.check();
+    await saveKeep.click();
+  };
+  const cancelKeep = async () => {
+    await page.keyboard.press('Escape');
+    await page.locator('.keep-review').waitFor({state:'detached'});
+  };
+
+  await beginReview('ok');
+  await keep.click();
+  assert.ok(await advance.isDisabled());
+  const firstTile = page.locator('.keep-grid button').first();
+  await firstTile.click();
+  assert.ok(await advance.isDisabled());
+  await selectPage.click();
+  assert.ok(await advance.isEnabled());
+  assert.equal(await advance.isChecked(),false);
+  await advance.check();
+  await check('phone-keep-continue');
+  await firstTile.click();
+  assert.ok(await advance.isDisabled());
+  assert.equal(await advance.isChecked(),false);
+  await selectPage.click();
+  assert.equal(await advance.isChecked(),false);
+  await advance.check();
+  await cancelKeep();
+  assert.deepEqual(await operations(),[]);
+  await keep.click();
+  await selectPage.click();
+  await saveKeep.click();
+  await page.locator('#reopen-kept:enabled').waitFor();
+  assert.deepEqual(await operations(),[keptPage]);
+
+  for (const scenario of ['unreadable','conflict']) {
+    await beginReview(scenario);
+    if (scenario === 'conflict') {
+      await page.locator('.photo-row select').first().selectOption('Pictures/Trip-74/');
+      await page.locator('#file-picked:enabled').click();
+      await page.getByText('Name or write conflict',{exact:true}).waitFor();
+    }
+    await keep.click();
+    assert.equal(await page.locator('.keep-grid button').count(),1);
+    await selectPage.click();
+    assert.equal(await advance.count(),0);
+    await cancelKeep();
+  }
+
+  await beginReview('stale');
+  await continueReview();
+  await page.locator('#reopen-kept:enabled').waitFor();
+  assert.deepEqual(await operations(),keepAndNext.slice(0,1));
+
+  await beginReview('fail-next','suggest-review');
+  await continueReview();
+  await page.locator('#retry:enabled').waitFor();
+  assert.match(await page.locator('.phone-status').innerText(),/Kept in place · 2.*Read albums again/);
+  assert.equal(await page.locator('#keep-reviewed,#file-picked,#next-batch,.photo-row,.keep-review[open]').count(),0);
+  await page.locator('#retry').click();
+  await page.locator('#reopen-kept:enabled').waitFor();
+  assert.match(await page.locator('#review-photos').innerText(),/Review 1/);
+  assert.deepEqual(await operations(),keepAndNext);
+
+  for (const entry of ['review-photos','suggest-review']) {
+    await beginReview('ok',entry);
+    await continueReview();
+    await page.getByText('review-103.jpg',{exact:true}).waitFor();
+    assert.deepEqual(await page.locator('.photo-name').allTextContents(),['review-103.jpg']);
+    assert.deepEqual(await operations(),keepAndNext);
+    const reads = (await calls()).filter(r => r.action === 'thumb').map(r => r.id);
+    assert.deepEqual(reads,entry === 'suggest-review' ? ['example','101','102','103'] : ['101','102','103']);
+    if (entry === 'suggest-review') {
+      await page.locator('#file-picked:enabled').waitFor();
+      await page.locator('#clear-picks').click();
+    }
+    await keep.click();
+    await selectPage.click();
+    assert.equal(await advance.count(),0);
+    await cancelKeep();
+  }
   assert.deepEqual(errors, []);
-  console.log('PASS phone tabs, roles, copy default, read-only preview, sample comparison, choice edits, move and copy counts, backup details, 86 albums, manual review and unreadable sources, zh/en portrait/landscape');
+  console.log('PASS phone tabs, roles, copy default, read-only preview, sample comparison, choice edits, move and copy counts, backup details, 86 albums, manual review, keep & continue with retry, unreadable sources, zh/en portrait/landscape');
 } finally {
   await browser.close();
   server.close();

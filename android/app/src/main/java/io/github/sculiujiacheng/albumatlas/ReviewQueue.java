@@ -35,12 +35,25 @@ final class ReviewQueue {
     Set<Long> staleKept(boolean full) { return full ? kept.keySet() : Collections.emptySet(); }
     Set<Long> staleDeferred(boolean full) { return full ? deferred.keySet() : Collections.emptySet(); }
 
+    static boolean continueReview(Object flag) throws IOException {
+        if (flag == null) return false; // Older clients omit the option.
+        if (!(flag instanceof Boolean)) throw new IOException("scope");
+        return (Boolean) flag;
+    }
+
     static Set<String> select(boolean reviewing, List<?> requested, Set<String> inputs) throws IOException {
+        return select(reviewing, requested, inputs, false, false);
+    }
+
+    static Set<String> select(boolean reviewing, List<?> requested, Set<String> inputs,
+                              boolean continueReview, boolean hasNext) throws IOException {
         if (!reviewing || requested.isEmpty() || requested.size() > PAGE_SIZE) throw new IOException("scope");
         Set<String> ids = new LinkedHashSet<>();
         for (Object id : requested) {
             if (!(id instanceof String) || !inputs.contains(id) || !ids.add((String) id)) throw new IOException("scope");
         }
+        // applied() removes filed items. Advancing must account for every remaining input.
+        if (continueReview && (!hasNext || !ids.equals(inputs))) throw new IOException("scope");
         return ids;
     }
 }

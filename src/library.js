@@ -726,10 +726,29 @@ export function mountLibrary(t) {
           const keep = el('button', t('已核对，留在原位', 'Keep in place'), 'small-action');
           keep.id = 'keep-reviewed';
           keep.disabled = busy;
-          keep.onclick = () => chooseKept({ rows, t, el, save: ids => run(async () => {
-            const { kept } = await request('keepReviewed', { ids });
-            await loadScope();
-            status.textContent = t('已留原位 ' + kept + ' 张。照片未改动。', 'Kept in place · ' + kept + '. Files unchanged.');
+          const hasNext = more > 0 && rows.length === results.filter(r => !r.applied).length;
+          keep.onclick = () => chooseKept({ rows, t, el, hasNext, save: (ids, advance) => run(async () => {
+            const { kept, canContinue } = await request('keepReviewed', advance ? { ids, continueReview: true } : { ids });
+            const saved = t('已留原位 ' + kept + ' 张。照片未改动。', 'Kept in place · ' + kept + '. Files unchanged.');
+            // The keep is durable even if the next page cannot be loaded.
+            // Retire the old actions before loading and reuse only this plan's examples.
+            results = [];
+            more = 0;
+            try {
+              if (advance && canContinue && kept === ids.length) {
+                if (preview) await distribute(true, true);
+                else await openReview(true);
+              } else {
+                await loadScope();
+              }
+              status.textContent = saved;
+            } catch (error) {
+              preview = null;
+              reviewing = false;
+              view = 'scope';
+              scan = null;
+              status.textContent = saved + ' ' + t('请重新读取相册后继续核对。', 'Read albums again to continue reviewing.');
+            }
           }) });
           panel.append(keep, el('p', t('没有合适的相册？选好后移出待确认，随时可重新加入。',
             'No matching album? Pick photos to take out of review. You can bring them back.'), 'note'));

@@ -246,21 +246,28 @@ final class LibraryStore {
         return current;
     }
 
-    JSONObject keepReviewed(JSONArray requested) throws Exception {
+    JSONObject keepReviewed(JSONArray requested, boolean continueReview) throws Exception {
         if (requested == null || requested.length() > LIMIT) throw new IOException("scope");
         List<Object> values = new ArrayList<>();
         for (int i = 0; i < requested.length(); i++) values.add(requested.opt(i));
-        Set<String> ids = ReviewQueue.select(reviewing, values, inputs);
+        Set<String> ids = ReviewQueue.select(reviewing, values, inputs, continueReview,
+                references.length() > 0 && position < queue.size());
         List<Photo> photos = new ArrayList<>();
         for (String id : ids) {
             Photo p = previews.get(id);
             if (p == null || p.state != State.REVIEW) throw new IOException("stale");
             photos.add(p);
         }
+        if (continueReview) checkTargets();
         if (visibleUnchanged(photos).size() != photos.size()) throw new IOException("stale");
+        JSONObject result = new JSONObject().put("kept", photos.size());
+        if (continueReview) result.put("canContinue", true);
         review.change(photos, State.KEPT);
-        resetPlan();
-        return new JSONObject().put("kept", photos.size());
+        // Only the active queue may advance. Starting another plan needs a fresh scan.
+        freshScan = false;
+        if (continueReview) inputs.clear();
+        else resetPlan();
+        return result;
     }
 
     private List<Photo> sources(JSONObject roles, State state) throws IOException {
