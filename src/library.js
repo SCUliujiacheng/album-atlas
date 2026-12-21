@@ -361,9 +361,21 @@ export function mountLibrary(t) {
       strip.append(cover);
     }
     panel.append(scope, details, strip);
-    if (!scan.partial && targets >= 2 && albums.every(a => roles[a.path] !== 'target' || a.count >= 3)) {
-      panel.append(el('p', t('双模型核对照片细节和整体内容，意见不一致时留给你确认。',
-        'Two offline models compare detail and content. Disagreements stay in review.'), 'note'));
+    const selected = albums.filter(a => roles[a.path] === 'target' && a.writable);
+    if (!scan.partial && targets <= 24 && selected.filter(a => a.count >= 3).length >= 2) {
+      const lone = selected.filter(a => a.count === 1);
+      const note = el('p', t('双模型核对照片细节和整体内容，意见不一致时留给你确认。',
+        'Two offline models compare detail and content. Disagreements stay in review.'), 'note');
+      if (lone.length) {
+        const names = lone.map(a => albumLabel(a.path)).join(t('、', ', '));
+        note.append(el('span', t(names + (lone.length === 1 ? '只有一张样片，分配到这本相册需要你确认。' : '各只有一张样片，分配到这些相册需要你确认。'),
+          'Only one example in ' + names + '. Review these matches manually.'), 'one-example'));
+      }
+      panel.append(note);
+    } else if (targets && targets <= 24) {
+      panel.append(el('p', scan.partial ? t('部分授权下使用基础模型。', 'Limited access uses the basic model.') :
+        t('当前使用基础模型。至少选择两本各有 3 张照片的相册，即可用双模型核对。',
+          'Using the basic model. Select two or more albums with at least 3 photos each to use both models.'), 'note'));
     }
     if (kept) {
       const keptBar = el('div', '', 'keep-toolbar kept-summary');

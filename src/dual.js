@@ -37,7 +37,7 @@ function profile({ id, samples }) {
   const pairs = examples.flatMap((a, i) => examples.slice(i + 1).map(b => compare(a, b)));
   const stats = {};
   for (const key of views) {
-    const within = pairs.reduce((s, p) => s + p[key], 0) / pairs.length;
+    const within = pairs.length ? pairs.reduce((s, p) => s + p[key], 0) / pairs.length : 0;
     // Length of the mean vector from the off-diagonal Gram matrix entries.
     const length = Math.sqrt(Math.max(1e-12, (1 + (examples.length - 1) * within) / examples.length));
     stats[key] = { within, length };
@@ -48,13 +48,15 @@ function profile({ id, samples }) {
 
 function rank(query, album) {
   const matches = album.examples.map((sample, index) => ({ ...compare(query, sample), index }));
-  const row = { id: album.id, repeated: album.repeated };
+  const row = { id: album.id, repeated: album.repeated, count: matches.length };
   for (const key of views) {
     const { length, within } = album.stats[key];
     matches.sort((a, b) => b[key] - a[key]);
     const cent = matches.reduce((s, m) => s + m[key], 0) / (matches.length * length);
-    const second = matches[1][key];
-    const score = .375 * (matches[0][key] + second) + .25 * cent;
+    // A single example still competes with other albums, including as a
+    // near-copy veto. Its score never supplies a second independent example.
+    const second = matches[1]?.[key] ?? 0;
+    const score = matches.length === 1 ? matches[0][key] : .375 * (matches[0][key] + second) + .25 * cent;
     row[key] = { cent, within, second, score };
   }
   row.sampleIndex = matches[0].index; // mixed is last
@@ -79,7 +81,8 @@ function confidence(p, t, c) {
 
 export function prepareDual(albums) {
   if (albums.length < 2 || new Set(albums.map(a => a.id)).size !== albums.length ||
-      albums.some(a => !a.id || a.samples.length < 3 || a.samples.length > 4)) throw new Error('scope');
+      albums.some(a => !a.id || !Array.isArray(a.samples) || !a.samples.length || a.samples.length > 4) ||
+      albums.filter(a => a.samples.length >= 3).length < 2) throw new Error('scope');
   const profiles = albums.map(profile);
   const threshold = albums.length < 4 || albums.some(a => a.samples.length < 4) ? .92 : .88;
   return photo => {
@@ -90,7 +93,7 @@ export function prepareDual(albums) {
     const agrees = p.margin > .09 && c.margin > .005 && p.second >= .25 && c.second > .48;
     const contested = others.some(row => row.closeCopy);
     // Bursts and duplicate files cannot corroborate each other.
-    const auto = agrees && !contested && !best.repeated && score >= threshold ? best.id : null;
+    const auto = best.count >= 2 && agrees && !contested && !best.repeated && score >= threshold ? best.id : null;
     const candidate = !contested && p.margin > .03 && c.margin > 0 && score >= .75 ? best.id : null;
     return { auto, candidate, suggestionId: best.id, runnerUpId: others[0].id,
       sampleIndex: best.sampleIndex, margin: best.mixed.score - others[0].mixed.score };

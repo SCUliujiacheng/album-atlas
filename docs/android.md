@@ -1,4 +1,4 @@
-# 相册罗盘 · photos helper Android 1.9.1 测试版
+# 相册罗盘 · photos helper Android 1.10.0 测试版
 
 适用于 Android 11 及以上。安装包内置工作台、示例和三套模型，首次使用即可离线运行。扫描系统媒体库的功能仅在 Android 应用中启用。网页版仍通过文件选择和 ZIP 导出整理副本。
 
@@ -15,7 +15,7 @@
 
 **先检查再写入。** 在「一键智能分配」下点「先看分配建议」。只预选匹配明确的照片。点缩略图可以对照最相似的样片，点「相似，待核对」旁的加号可以选中该建议，或用下拉框改选相册。检查底部的复制、移动张数后再确认。未选中的照片保留原状态。预览不会自动写入或连续执行，翻页、返回和关闭都会丢弃本页还未执行的选择。待确认列表旁也可点「查看建议」，模型不可用时仍可直接手选。
 
-**双模型分配。** 完整授权、至少两个目标相册且每本至少有三张照片时，手机会对照相册样片，分别核对局部细节与整体内容。两个模型有分歧、支持不足或获选相册的样片几乎重复时，留在原位。不满足上述使用条件时保留原有的基础模型。应用显示的自动分配率是实际分配张数占本轮处理量的比例，不代表准确率。相似相册、模糊截图和按人物关系命名的分类仍可能分错。[测试和局限](model-evaluation.md#android-filing-and-preview)
+**双模型分配。** 完整授权后，目标相册中有两本各有至少三张照片即可使用。加入小相册时也会同时核对局部细节与整体内容。只有一张样片的相册仍会参与比较，分配到该相册需手动确认。两张样片的相册需要两张都支持且不近似重复，才能自动分配。两个模型有分歧、支持不足或获选相册的样片几乎重复时，留在原位。不满足上述使用条件时保留原有的基础模型。应用显示的自动分配率是实际分配张数占本轮处理量的比例，不代表准确率。相似相册、模糊截图和按人物关系命名的分类仍可能分错。[测试和局限](model-evaluation.md#android-filing-and-preview)
 
 **旧版待确认的照片。** 先检查散图来源，再点「重新识别」和「一键智能分配」。若只想预览，点「查看建议」。同一页多张相似照片指向同一本相册时，可点「选择整组」再逐张调整，最后确认才会写入。已单独修改的选择不受整组选取影响。
 
@@ -53,7 +53,7 @@
 
 In Review, choose Keep in place for photos that belong in their current folder. Finish or clear any filing choices first. Select individual photos or the readable photos on this page and confirm. Skip for now leaves a photo in review. Keeping it in place records a local decision without changing or backing up the file. Kept photos are counted separately and skipped during automatic filing and Requeue. Select the source folders and choose Return to review to bring back all accessible kept photos in those folders.
 
-Full library access, at least two destination albums and at least three photos in each enable offline DINOv2 and CLIP comparison. Smaller or partially visible libraries retain MobileNet. Requeue older deferrals to run them again. Review by album lets you mark similar suggestions together before confirming. The percentage on completion measures the share actually filed, not accuracy.
+Full library access and at least two destination albums containing three or more photos each enable offline DINOv2 and CLIP comparison. Other albums with one or two examples still participate. In this mode a lone example can veto another album but never triggers filing by itself. With two examples, both must support the match and near-duplicate pairs are rejected. Fewer than two sufficiently populated destinations or partial access retain MobileNet. Requeue older deferrals to run them again. Review by album lets you mark similar suggestions together before confirming. The percentage on completion measures the share actually filed, not accuracy.
 
 Preview suggestions processes just one page, even when continuous filing was selected. Inspect a thumbnail to compare it with the closest existing example. Use the plus button for a similar image, choose another album or clear the selection. Only the confirmation button backs up and files selected photos. Unselected photos retain their previous state. Choices are temporary and local to this page. Suggestions is also available beside Review. Direct manual review works without the model.
 

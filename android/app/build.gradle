@@ -10,8 +10,8 @@ android {
         applicationId 'io.github.sculiujiacheng.albumatlas'
         minSdk 30
         targetSdk 36
-        versionCode 7
-        versionName '1.9.1'
+        versionCode 8
+        versionName '1.10.0'
     }
     buildTypes {
         debug { applicationIdSuffix '.debug' }

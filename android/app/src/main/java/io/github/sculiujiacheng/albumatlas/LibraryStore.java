@@ -148,7 +148,8 @@ final class LibraryStore {
         if (!freshScan) throw new IOException("stale");
         resetPlan();
         runId = CopyRun.create(continuous, deferred);
-        useEncoder = completeLibrary;
+        useEncoder = false;
+        int wellSampled = 0;
         for (Map.Entry<String, List<Photo>> entry : albums.entrySet()) {
             String path = entry.getKey(), role = roles.optString(path);
             List<Photo> items = entry.getValue();
@@ -158,7 +159,7 @@ final class LibraryStore {
                 destinations.add(path);
                 if (destinations.size() > 24) throw new IOException("tooMany");
                 int samples = Math.min(4, items.size());
-                if (samples < 3) useEncoder = false;
+                if (samples >= 3) wellSampled++;
                 for (int n = 0; n < samples; n++) {
                     Photo p = items.get(samples == 1 ? 0 : n * (items.size() - 1) / (samples - 1));
                     previews.put(Long.toString(p.id), p);
@@ -167,7 +168,9 @@ final class LibraryStore {
                 }
             }
         }
-        useEncoder &= destinations.size() >= 2;
+        // Keep small albums in both the ranking and the stale-reference check.
+        // A single example can block a competing match but cannot justify a copy.
+        useEncoder = completeLibrary && wellSampled >= 2;
         JSONObject first = next();
         reviewing = deferred;
         return first;

@@ -48,6 +48,40 @@ test('a tie, a duplicate sample or a near-copy in a competing album blocks autom
   assert.equal(prepareDual([a, competing])(photo(1)).auto, null);
 });
 
+test('sparse albums compete without inventing corroboration or displacing a known lone example', () => {
+  const [a, b, c, d] = albums;
+  const one = { ...c, samples: c.samples.slice(0,1) };
+  const two = { ...d, samples: d.samples.slice(0,2) };
+  const small = prepareDual([a,b,one,two]);
+  const lone = small(one.samples[0]);
+  assert.equal(lone.auto, null);
+  assert.equal(lone.suggestionId, one.id);
+  assert.equal(lone.sampleIndex, 0);
+  assert.equal(small(two.samples[0]).auto, two.id);
+  assert.equal(small(a.samples[2]).auto, a.id);
+  assert.equal(small({...a.samples[2],semantic:one.samples[0].semantic}).auto, null);
+  const duplicatePair = { ...two, samples: [two.samples[0],two.samples[0]] };
+  assert.equal(prepareDual([a,b,duplicatePair])(two.samples[0]).auto,null);
+  const competing = { ...one, samples: [a.samples[0]] };
+  assert.equal(prepareDual([a,b,competing])(a.samples[0]).auto,null);
+  assert.equal(prepareDual([two,one,b,a])(a.samples[2]).auto,a.id);
+  assert.throws(()=>prepareDual([one,two,a]),/scope/);
+  assert.throws(()=>prepareDual([a,b,{id:'empty',samples:[]}]),/scope/);
+});
+
+test('a sparse reference remains required, and manual review still sees small destinations', async () => {
+  const one = refs.filter(r=>r.path==='album-1')[0];
+  const mixed = { ...plan, refs:refs.filter(r=>r.path!=='album-1'||r===one) };
+  const result = await matchLibrary(mixed,read,noop);
+  assert.deepEqual(result.map(r=>r.target),['album-3',null,null]);
+  assert.equal(result[2].suggestion,'album-1');
+  assert.equal(result[2].example,one.id);
+  await assert.rejects(matchLibrary(mixed,async (r,d)=>{
+    if(r===one) throw Error('unreadable');
+    return read(r,d);
+  },noop), /unreadable/);
+});
+
 test('missing references or damaged embeddings stop the entire page', async () => {
   assert.throws(() => prepareDual(albums.slice(0, 1)), /scope/);
   assert.throws(() => prepareDual([albums[0], albums[0]]), /scope/);

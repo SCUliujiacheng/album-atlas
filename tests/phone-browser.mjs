@@ -256,6 +256,16 @@ try {
   await page.locator('#clear-targets:enabled').waitFor();
   assert.ok(await page.locator('#file-now').isDisabled());
   await page.locator('#clear-targets').click();
+  const setRole = async (name,role) => page.locator('[data-path="pictures/'+name+'/"] select').selectOption(role);
+  await setRole('trip-74','target');
+  await setRole('coast','target');
+  assert.equal(await page.locator('.one-example').count(),0);
+  await setRole('trip-75','target');
+  await page.locator('#library details summary').click();
+  assert.match(await page.locator('.one-example').innerText(),/Only one example in Coast/);
+  await check('phone-mixed');
+  await page.locator('#library details summary').click();
+  await page.locator('#clear-targets').click();
   await page.locator('#filter-albums').fill('trip-74');
   assert.equal(await page.locator('.album-row:visible').count(),1);
   await page.locator('.album-row:visible select').selectOption('target');

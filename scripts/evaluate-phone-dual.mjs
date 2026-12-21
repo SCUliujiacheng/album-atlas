@@ -3,8 +3,11 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { prepareDual } from '../src/dual.js';
 
-const [input, split, output, ...extra] = process.argv.slice(2);
-const usage = 'Usage: node scripts/evaluate-phone-dual.mjs descriptors.json|- calibration|test [report.json]';
+const args = process.argv.slice(2);
+const mixed = args.at(-1) === '--mixed';
+if (mixed) args.pop();
+const [input, split, output, ...extra] = args;
+const usage = 'Usage: node scripts/evaluate-phone-dual.mjs descriptors.json|- calibration|test [report.json] [--mixed]';
 if (input === '--help') {
   console.log(usage);
   process.exit(0);
@@ -41,7 +44,7 @@ function counts(records, key) {
   };
 }
 
-function evaluate(data) {
+function evaluate(data, position = -1, keep = 4) {
   requireCondition(data?.format === 'album-atlas-phone-dual-v1' && Array.isArray(data.rows),
     'Expected output of extract-phone-descriptors.py');
   const albums = new Map(), queries = [];
@@ -58,6 +61,7 @@ function evaluate(data) {
   const references = [...albums.values()];
   requireCondition(references.length === 4 && references.every(a => a.samples.length === 4),
     'Expected four phone albums with four examples each');
+  if (position >= 0) references[position].samples = references[position].samples.slice(0, keep);
   const ids = new Set(references.map(a => a.id));
   const predict = prepareDual(references);
   const records = queries.map((query, index) => {
@@ -79,13 +83,26 @@ function evaluate(data) {
   return { summary, records };
 }
 
+// Reuse the same queries, changing only the reference count of one destination.
+// Report each trial independently so repeats are not presented as new photos.
+function evaluateMixed(data) {
+  const trials = [];
+  for (const keep of [1, 2]) {
+    for (let index = 0; index < 4; index++) {
+      const { summary } = evaluate(data, index, keep);
+      trials.push({ position:index + 1, keep, ...summary });
+    }
+  }
+  return { summary:trials };
+}
+
 try {
   let text = '';
   if (input === '-') {
     process.stdin.setEncoding('utf8');
     for await (const chunk of process.stdin) text += chunk;
   } else text = await readFile(input, 'utf8');
-  const report = evaluate(JSON.parse(text));
+  const report = (mixed ? evaluateMixed : evaluate)(JSON.parse(text));
   if (output) await writeFile(output, JSON.stringify(report, null, 2) + '\n', { flag: 'wx' });
   console.log(JSON.stringify(report.summary, null, 2));
 } catch (error) {

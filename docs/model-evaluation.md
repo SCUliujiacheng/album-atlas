@@ -4,6 +4,31 @@ Album Atlas uses example photos to rank personal albums. The first question is w
 
 ## Android filing and preview
 
+### Android 1.10 · albums with few examples
+
+In 1.9.1 a single album with fewer than three photos switched the entire scan to MobileNet. With full access, 1.10 keeps the dual comparison when two destination albums each have at least three examples. **All selected albums still compete.** One example can win the ranking or veto another album but cannot authorize an automatic write. A pair needs both examples and must pass the existing duplicate and agreement checks. The stricter 0.92 threshold still applies when any album has fewer than four examples.
+
+| Android 15, same 768 queries | Automatic | Correct | Wrong album | No destination but filed | Review | Precision | Coverage |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1.9.1, one small album | 132 | 125 | 0 | 7 | 636 | 94.7% | 17.2% |
+| 1.10.0, one small album | 161 | 160 | 0 | 1 | 607 | 99.4% | 21.0% |
+| 1.9.1 and 1.10.0, four full albums | 241 | 233 | 3 | 5 | 527 | 96.7% | 31.4% |
+
+Use the four device trials below. In trial 1 keep only the first reference from the coast album. In trial 2 keep two from forest, in trial 3 one from insidecity and in trial 4 two from mountain. Use manifest order. Leave other albums intact. For each build, requeue old deferrals and verify the actual copies and subsequent undo by file hashes. On the mixed trials 1.9.1 filed 43, 31, 27 and 31 photos. Version 1.10.0 filed 35, 40, 48 and 38. The first trial lost coverage, and the number correctly filed into the small albums themselves fell from 13 to 6. The overall gain came from other albums. The full-album control used the same queries and reproduced the earlier destinations exactly. These are repeated comparisons on outdoor scenes. They are not independent samples or evidence of accuracy on personal libraries.
+
+For a desktop sensitivity check, run the command below on each descriptor file from trials 1–4 and the six additional trials. It repeats the test with each of the four destinations reduced to one or two references in turn. The 768 primary queries appear four times per condition. The 288 additional queries are also reused four times. Counts represent decisions across these repetitions.
+
+```sh
+node scripts/evaluate-phone-dual.mjs descriptors.json test --mixed
+```
+
+| Desktop replay | Decisions | Automatic | Correct | Precision |
+| --- | ---: | ---: | ---: | ---: |
+| Primary, one example | 3072 | 538 | 528 | 98.1% |
+| Primary, two examples | 3072 | 596 | 586 | 98.3% |
+| Additional, one example | 1152 | 193 | 187 | 96.9% |
+| Additional, two examples | 1152 | 225 | 218 | 96.9% |
+
 ### Android 1.8
 
 With full photo access, two or more destinations and at least three photos per destination, the app uses two quantized offline vision encoders. The old MobileNet gate below still applies to smaller or partially visible scopes. An encoder failure stops the page before any write. The preview and filing queue use the same decision. The app only preselects strong matches. Explicitly selecting a group of similar suggestions is a manual edit and is excluded from every automatic count below.
