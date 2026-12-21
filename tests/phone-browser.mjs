@@ -91,6 +91,43 @@ try {
   await page.locator('#file-picked:enabled').waitFor();
   const writes = () => page.evaluate(()=>window.actions.filter(r=>['apply','defer','resetReview'].includes(r.action)));
   assert.deepEqual(await writes(),[]);
+  // Isolate grouped choices from the actual preview and the native bridge.
+  const grouped = await page.evaluate(async photos => {
+    const { renderPhotos } = await import('/src/phone-results.js');
+    const el = (tag, text = '', cls = '') => Object.assign(document.createElement(tag), {textContent:text, className:cls});
+    const panel = el('div');
+    const results = [{}, {}, {}, {edited:true}, {choice:'Forest'}, {target:'Coast'},
+      {strength:'strong'}, {strength:'weak'}, {unreadable:true}, {applied:true}, {conflict:true},
+      {suggestion:'Forest'}, {suggestion:'Removed'}, {suggestion:'Removed'}]
+      .map((overrides, i) => ({name:i+'.jpg', strength:'similar', suggestion:'Coast', choice:'',
+        thumb:'data:image/jpeg;base64,'+photos[0], example:'data:image/jpeg;base64,'+photos[1], ...overrides}));
+    const protectedRows = JSON.stringify(results.slice(3));
+    const update = () => {
+      panel.replaceChildren();
+      renderPhotos({panel, results, el, targets:['Coast','Forest'], albumLabel:p=>p, t:cn=>cn, busy:false, update});
+    };
+    update();
+    const toggle = () => panel.querySelector('.group-toggle').click();
+    const state = {groups:panel.querySelectorAll('.review-group').length, images:panel.querySelectorAll('.group-photos img').length};
+    panel.querySelector('.group-photos button').click();
+    const dialog = document.querySelector('dialog.inspect-photo[open]');
+    state.comparison = dialog.querySelectorAll('img').length;
+    dialog.close();
+    toggle();
+    state.picked = results.slice(0,3).every(r=>r.edited && r.choice==='Coast');
+    const select = panel.querySelector('.photo-row select');
+    select.value = 'Forest';
+    select.dispatchEvent(new Event('change'));
+    toggle();
+    state.cleared = results.slice(0,3).map(r=>r.choice);
+    toggle();
+    state.reselected = results.slice(0,3).map(r=>r.choice);
+    state.preserved = JSON.stringify(results.slice(3))===protectedRows;
+    return state;
+  }, photos);
+  assert.deepEqual(grouped, {groups:1, images:3, comparison:2, picked:true, cleared:['Forest','',''],
+    reselected:['Forest','Coast','Coast'], preserved:true});
+  assert.deepEqual(await writes(),[]);
   assert.equal(await page.locator('.photo-row select').count(),2);
   assert.equal(await page.locator('.photo-row select').first().inputValue(),'Pictures/Coast/');
   assert.equal(await page.locator('.photo-row select').last().inputValue(),'Pictures/Forest/');

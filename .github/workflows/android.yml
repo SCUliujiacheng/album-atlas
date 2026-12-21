@@ -4,6 +4,7 @@ name: Verify offline Android packages
   push:
     paths:
       - '.github/workflows/android.yml'
+      - 'scripts/prepare-android-model.py'
       - 'android/**'
       - 'index.html'
       - 'app.webmanifest'
@@ -15,6 +16,7 @@ name: Verify offline Android packages
   pull_request:
     paths:
       - '.github/workflows/android.yml'
+      - 'scripts/prepare-android-model.py'
       - 'android/**'
       - 'index.html'
       - 'app.webmanifest'
@@ -59,6 +61,9 @@ jobs:
             "$tools/sdkmanager" --sdk_root="$sdk" --install 'platforms;android-36' 'build-tools;36.0.0' </dev/null
           fi
 
+      - name: Prepare and verify the pinned Android vision models
+        run: python3 scripts/prepare-android-model.py
+
       - name: Build the debug APK and unsigned release bundle
         working-directory: android
         run: |
@@ -69,6 +74,7 @@ jobs:
         shell: python
         run: |
           import json
+          import runpy
           import subprocess
           import xml.etree.ElementTree as ET
           from pathlib import Path
@@ -84,9 +90,17 @@ jobs:
               tag.attrib['{http://schemas.android.com/apk/res/android}name']
               for tag in manifest if tag.tag.startswith('uses-permission')
           }
-          forbidden = permissions & {'android.permission.INTERNET', 'android.permission.MANAGE_EXTERNAL_STORAGE'}
-          if forbidden:
-              raise SystemExit(f'Unexpected Android permissions: {sorted(forbidden)}')
+          allowed = {
+              'android.permission.READ_EXTERNAL_STORAGE',
+              'android.permission.READ_MEDIA_IMAGES',
+              'android.permission.READ_MEDIA_VISUAL_USER_SELECTED',
+          }
+          if permissions != allowed:
+              raise SystemExit(f'Unexpected APK permission changes: {sorted(permissions ^ allowed)}')
+
+          encoder = runpy.run_path('scripts/prepare-android-model.py')
+          notices = Path('android/app/src/main/assets/licenses')
+          required_notices = ['OpenAI-CLIP.txt', 'DINOv2.txt', 'ONNX-Runtime.txt', 'ONNX-Runtime-ThirdPartyNotices.txt']
 
           model = Path('vendor/mobilenet/model.json')
           weights = json.loads(model.read_text(encoding='utf-8'))['weightsManifest']
@@ -95,16 +109,40 @@ jobs:
               raise SystemExit('The MobileNet manifest has no model shards')
           files = [model, *shards, Path('vendor/tfjs/tf.es2017.min.js'),
                    Path('src/library.js'), Path('src/library-queue.js'), Path('src/phone-results.js'),
-                   Path('src/recovery.js'), Path('src/phone.css')]
-          for package, prefix in [(apk, 'assets/site/'), (bundle, 'base/assets/site/')]:
+                   Path('src/recovery.js'), Path('src/dual.js'), Path('src/phone.css')]
+          for package, prefix in [(apk, 'assets/'), (bundle, 'base/assets/')]:
               with ZipFile(package) as archive:
                   if package == bundle and any(
                       name.upper().startswith('META-INF/') and name.upper().endswith(('.SF', '.RSA', '.DSA', '.EC'))
                       for name in archive.namelist()
                   ):
                       raise SystemExit('Expected an unsigned release bundle')
+                  if package == bundle:
+                      # AGP emits a case-insensitive noCompress glob in BundleConfig.
+                      if b'[oO][nN][nN][xX]' not in archive.read('BundleConfig.pb'):
+                          raise SystemExit('Missing ONNX noCompress rule in the release bundle')
+                      # The AAB stores its manifest as protobuf, with permission
+                      # names as UTF-8 strings. Check the release variant too.
+                      raw = archive.read('base/manifest/AndroidManifest.xml')
+                      for name in allowed:
+                          if name.encode() not in raw:
+                              raise SystemExit(f'Missing permission in AAB: {name}')
+                          raw = raw.replace(name.encode(), b'')
+                      if b'android.permission.' in raw:
+                          raise SystemExit('Unexpected Android permission in release bundle')
+                  for vision in encoder['MODELS'].values():
+                      entry = prefix + vision.name
+                      if archive.namelist().count(entry) != 1 or archive.getinfo(entry).file_size != vision.size:
+                          raise SystemExit(f'Missing, duplicate or truncated {entry} in {package.name}')
+                      if package == apk and archive.getinfo(entry).compress_type != 0:
+                          raise SystemExit(f'AssetManager.openFd requires uncompressed {entry}')
+                      with archive.open(entry) as stream:
+                          encoder['verify_model'](stream, vision)
+                  for name in required_notices:
+                      if archive.read(prefix + 'licenses/' + name) != (notices / name).read_bytes():
+                          raise SystemExit(f'Invalid license in {package.name}: {name}')
                   for path in files:
-                      data = archive.read(prefix + path.as_posix())
+                      data = archive.read(prefix + 'site/' + path.as_posix())
                       if not data or data != path.read_bytes():
                           raise SystemExit(f'Invalid offline asset in {package.name}: {path}')
-                  print(f'Checked {len(files)} offline assets in {package.name}')
+                  print(f'Checked vision models, license notices and {len(files)} offline assets in {package.name}')

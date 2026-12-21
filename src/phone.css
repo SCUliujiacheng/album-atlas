@@ -75,6 +75,17 @@
 #library .preview-tools { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .preview-tools strong { font-variant-numeric: tabular-nums; font-size: 15px; color: var(--muted); }
 #library .photo-row { padding: 14px 0; gap: 14px; }
+.album-review { margin: 18px 0; }
+.album-review h3 { font-size: 17px; font-weight: 680; }
+.review-group { margin: 10px 0; padding: 0 10px 10px; border: 1px solid var(--rule); border-radius: 12px; background: var(--sheet); }
+.group-heading { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.group-heading strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.group-heading span { color: var(--muted); font-size: 13px; }
+.group-toggle { flex-shrink: 0; min-height: 44px; padding: 0 2px; border: 0; background: none; color: var(--red-dark); font-size: 14px; font-weight: 650; }
+.review-group:has(.group-toggle[aria-pressed=true]) { border-color: var(--red); background: var(--mint); }
+.group-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(54px, 1fr)); gap: 5px; }
+.group-photos .inspect { padding: 0; border: none; border-radius: 7px; background: #edf0ec; aspect-ratio: 1; min-width: 0; }
+.group-photos img { display: block; width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
 .photo-row .inspect, .photo-row > svg { background: #edf0ec; border-radius: 12px; width: min(27vw, 116px); aspect-ratio: 1; border: none; padding: 0; flex-shrink: 0; }
 .photo-row .inspect img { display: block; width: 100%; height: 100%; aspect-ratio: 1; object-fit: cover; border-radius: inherit; }
 .photo-row > svg { height: auto; padding: 7%; color: #768277; }

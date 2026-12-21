@@ -209,7 +209,11 @@ export function mountLibrary(t) {
     const { jpeg } = await request('thumb', { id: item.id });
     return { thumb: 'data:image/jpeg;base64,' + jpeg };
   }
-  async function read(item) {
+  async function read(item, dual) {
+    if (dual) {
+      const { jpeg, descriptor } = await request('embed', { id: item.id });
+      return { vector: descriptor, thumb: 'data:image/jpeg;base64,' + jpeg };
+    }
     const { thumb } = await thumbnail(item);
     const image = new Image();
     image.src = thumb;
@@ -261,7 +265,9 @@ export function mountLibrary(t) {
       status.textContent = '';
       return;
     }
-    status.textContent = (result.stopped ? t('已停止。', 'Stopped. ') : '') + t(
+    const rate = Math.round(100 * applied / processed);
+    status.textContent = (result.stopped ? t('已停止。', 'Stopped. ') : '') +
+      (processed ? t('自动分配率 ' + rate + '%。', rate + '% filed automatically. ') : '') + t(
       (moved ? '移动 ' + moved + ' 张，' : '') + '复制 ' + (applied - moved) + ' 张，待确认 ' + (processed - applied) + ' 张。' + (more ? '还有 ' + more + ' 张未处理。' : ''),
       moved + ' moved · ' + (applied - moved) + ' copied · ' + (processed - applied) + ' to review · ' + more + ' remaining.',
     ) + (pages > 1 ? t('已处理 ' + pages + ' 批。每批可单独撤回。', ' Processed ' + pages + ' batches. Undo each separately.') : '');
@@ -353,6 +359,10 @@ export function mountLibrary(t) {
       strip.append(cover);
     }
     panel.append(scope, details, strip);
+    if (!scan.partial && targets >= 2 && albums.every(a => roles[a.path] !== 'target' || a.count >= 3)) {
+      panel.append(el('p', t('双模型核对照片细节和整体内容，意见不一致时留给你确认。',
+        'Two offline models compare detail and content. Disagreements stay in review.'), 'note'));
+    }
     if (scan.hasFiledPhotos && !sources && !review) {
       panel.append(el('p', t('当前范围没有待整理的照片。已分配的照片不会重复入队。可查看之前的分配记录，或展开上方选项更改来源。',
         'Nothing left in this selection. Filed photos stay out of the queue. Check your backups or change the source folders.'), 'note'),
@@ -617,7 +627,13 @@ export function mountLibrary(t) {
         clear.id = 'clear-picks';
         clear.disabled = busy || !results.some(r => r.choice);
         clear.onclick = () => {
-          for (const r of results) r.choice = '';
+          for (const r of results) {
+            r.choice = '';
+            if (r.groupChoice) {
+              delete r.groupChoice;
+              r.edited = false;
+            }
+          }
           render();
         };
         title.append(el('strong', range), clear);

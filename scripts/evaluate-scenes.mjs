@@ -5,7 +5,8 @@ import { chromium } from 'playwright';
 import { startServer } from './serve.mjs';
 
 const args = process.argv.slice(2);
-const phone = args.find(arg => /^--phone(-[1-4])?$/.test(arg));
+// Replay the legacy phone gate on original, blind and reversed destination trials.
+const phone = args.find(arg => /^--(?:phone(?:-[1-8])?|swap-[12])$/.test(arg));
 const [directory, split, output] = args.filter(arg => arg !== phone);
 if (phone && phone !== '--phone' && split !== 'test') throw Error('Replication trials only have a test split');
 if (!directory || !['calibration', 'test'].includes(split)) throw new Error('Expected a dataset directory and calibration or test.');

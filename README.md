@@ -4,11 +4,11 @@
 
 [Android 测试版使用与构建说明](docs/android.md) · [照片与备份说明](docs/android-privacy.md)
 
-**Android 1.7** 可从本机备份和导出的 ZIP 找回照片。按文件名或路径查找批次，对照缩略图和原位置，再勾选要补回的照片。只想撤销分配时，优先用「撤回本次分配」。卸载前请导出备份。
+**Android 1.8** 在手机上用两个离线模型交叉核对散图。支持按相册成组核对建议、一键整理和逐批撤回。旧版留下的待确认照片可用「重新识别」再整理。可从本机备份和导出的 ZIP 找回原件。卸载前请导出备份。[实测与适用条件](docs/model-evaluation.md#android-filing-and-preview)
 
 一键分配默认保留原图。也可「先看分配建议」，对照已有相册中的样片，改选相册或留在原位。预览不会写入。确认后先备份，再处理选中的照片。[四组样片实测](docs/model-evaluation.md#android-filing-and-preview)
 
-**Android 1.7** supports one-tap filing, read-only suggestions, backup search and recovery from both local copies and exported ZIPs. Preview missing originals and conflicts before adding files. Keep the exported archive before uninstalling. Only the original installation can undo its own filing actions. [Setup, storage limits and recovery](docs/android.md)
+**Android 1.8** cross-checks album matches using two offline models. Review suggestions by album, undo a batch or recover originals from local copies and exported ZIPs. Keep the exported archive before uninstalling. Only the original installation can undo its own filing actions. [Setup, storage limits and recovery](docs/android.md)
 
 [**打开相册罗盘**](https://sculiujiacheng.github.io/album-atlas/) · [English guide](#english-guide) · [模型实测](docs/model-evaluation.md) · [报告问题](https://github.com/SCUliujiacheng/album-atlas/issues)
 

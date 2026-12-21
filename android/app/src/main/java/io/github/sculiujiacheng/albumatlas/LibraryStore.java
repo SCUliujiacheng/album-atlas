@@ -23,6 +23,9 @@ final class LibraryStore {
     private static final String[] COLUMNS = {_ID, RELATIVE_PATH, DISPLAY_NAME, MIME_TYPE, SIZE, DATE_MODIFIED, GENERATION_MODIFIED};
     private static final int LIMIT = 30;
     private final ContentResolver resolver;
+    final PhotoEncoder encoder;
+    private boolean completeLibrary;
+    private boolean useEncoder;
     final BackupStore backups;
     private final ReviewStore review;
     private final List<Photo> queue = new ArrayList<>();
@@ -55,6 +58,7 @@ final class LibraryStore {
     }
 
     LibraryStore(Context context) {
+        encoder = new PhotoEncoder(context.getAssets());
         resolver = context.getContentResolver();
         backups = new BackupStore(context, this::checkTargets);
         review = new ReviewStore(context);
@@ -72,6 +76,7 @@ final class LibraryStore {
     }
 
     JSONObject scan(boolean fullAccess) throws Exception {
+        completeLibrary = fullAccess;
         albums.clear();
         resetPlan();
         Set<String> filed = new HashSet<>();
@@ -130,6 +135,7 @@ final class LibraryStore {
 
     JSONObject prepare(JSONObject roles, boolean deferred) throws Exception {
         resetPlan();
+        useEncoder = completeLibrary;
         for (Map.Entry<String, List<Photo>> entry : albums.entrySet()) {
             String path = entry.getKey(), role = roles.optString(path);
             List<Photo> items = entry.getValue();
@@ -139,6 +145,7 @@ final class LibraryStore {
                 destinations.add(path);
                 if (destinations.size() > 24) throw new IOException("tooMany");
                 int samples = Math.min(4, items.size());
+                if (samples < 3) useEncoder = false;
                 for (int n = 0; n < samples; n++) {
                     Photo p = items.get(samples == 1 ? 0 : n * (items.size() - 1) / (samples - 1));
                     previews.put(Long.toString(p.id), p);
@@ -147,6 +154,7 @@ final class LibraryStore {
                 }
             }
         }
+        useEncoder &= destinations.size() >= 2;
         return next();
     }
 
@@ -168,6 +176,7 @@ final class LibraryStore {
             loose.put(item.json());
         }
         return new JSONObject().put("refs", references).put("loose", loose)
+                .put("dual", useEncoder)
                 .put("offset", start).put("total", queue.size());
     }
 
@@ -193,24 +202,34 @@ final class LibraryStore {
         return new JSONObject().put("reset", ids.size());
     }
 
-    JSONObject thumbnail(String id) throws Exception {
+    boolean usesEncoder() { return useEncoder; }
+
+    JSONObject thumbnail(String id, boolean encode) throws Exception {
+        if (encode && !useEncoder) throw new IOException("scope");
         Photo p = previews.get(id);
         if (p == null) throw new IOException("stale");
         Photo actual = find(resolver, p.uri());
         if (actual == null || actual.generation != p.generation || !actual.stamp().equals(p.stamp())) throw new IOException("stale");
         try {
-            return preview(p, 420);
+            return preview(p, 420, encode);
         } catch (IOException | IllegalArgumentException decodeFailure) {
+            if ("preview".equals(decodeFailure.getMessage())) throw decodeFailure;
             throw new IOException("unreadable", decodeFailure);
         }
     }
 
     private JSONObject preview(Photo p, int size) throws Exception {
+        return preview(p, size, false);
+    }
+
+    private JSONObject preview(Photo p, int size, boolean encode) throws Exception {
         Bitmap image = resolver.loadThumbnail(p.uri(), new Size(size, size), null);
         try {
             ByteArrayOutputStream stream = new ByteArrayOutputStream();
             if (!image.compress(Bitmap.CompressFormat.JPEG, 90, stream)) throw new IOException("preview");
-            return new JSONObject().put("jpeg", Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP));
+            JSONObject result = new JSONObject().put("jpeg", Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP));
+            if (encode) result.put("descriptor", encoder.embed(image));
+            return result;
         } finally { image.recycle(); }
     }
 

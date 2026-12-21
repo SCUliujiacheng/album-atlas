@@ -20,6 +20,8 @@ final class LibraryChannel {
     static final int READ = 401, WRITE = 402, PICK_BACKUP = 403;
     private final Activity owner;
     private final LibraryStore store;
+    private final android.os.Handler timer = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable releaseEncoder;
     private final RecoveryStore recovery;
     private JSONObject pendingRecovery;
     private boolean picking;
@@ -32,6 +34,7 @@ final class LibraryChannel {
     LibraryChannel(Activity activity, WebView view) {
         owner = activity;
         store = new LibraryStore(owner.getApplicationContext());
+        releaseEncoder = () -> io.execute(store.encoder::close);
         recovery = new RecoveryStore(owner.getApplicationContext(), store.backups);
         android.content.Context app = owner.getApplicationContext();
         io.execute(() -> {
@@ -123,7 +126,17 @@ final class LibraryChannel {
                     case "next": reply(store.next()); return;
                     case "defer": reply(store.defer(request.getJSONArray("ids"))); return;
                     case "resetReview": reply(store.resetReview(request.getJSONObject("roles"))); return;
-                    case "thumb": reply(store.thumbnail(request.getString("id"))); return;
+                    case "thumb": reply(store.thumbnail(request.getString("id"), false)); return;
+                    case "embed":
+                        if (!has(readPermission())) { fail("permission"); return; }
+                        timer.removeCallbacks(releaseEncoder);
+                        try { reply(store.thumbnail(request.getString("id"), true)); }
+                        finally {
+                            timer.post(() -> {
+                                if (!closed) timer.postDelayed(releaseEncoder, 45000);
+                            });
+                        }
+                        return;
                     case "history": reply(backups.history(request.optString("query", ""))); return;
                     case "recoverLocal":
                         if (!has(readPermission())) { fail("restoreAccess"); return; }
@@ -140,6 +153,7 @@ final class LibraryChannel {
                     case "export": reply(backups.export(request.getString("id"))); return;
                     case "clear": reply(backups.clear(request.getString("id"))); return;
                     case "apply":
+                        if (store.usesEncoder() && !has(readPermission())) { fail("permission"); return; }
                         boolean move = request.getBoolean("move");
                         change(backups.prepare(store.assignments(request.getJSONArray("items"), move), move), false);
                         return;
@@ -168,6 +182,11 @@ final class LibraryChannel {
     }
 
     private void finishChange(JSONObject batch, boolean reverse) throws Exception {
+        if (!reverse && store.usesEncoder() && !has(readPermission())) {
+            store.backups.clear(batch.getString("id"));
+            fail("permission");
+            return;
+        }
         JSONObject result = reverse ? store.backups.undo(batch) : store.backups.apply(batch);
         if (!reverse) store.applied(result);
         reply(result);
@@ -194,14 +213,17 @@ final class LibraryChannel {
     }
 
     private void reply(Object data) {
+        String payload = data.toString();
         owner.runOnUiThread(() -> {
             busy = false;
-            if (!closed) port.postMessage(new WebMessage(data.toString()));
+            if (!closed) port.postMessage(new WebMessage(payload));
         });
     }
 
     void close() {
         closed = true;
+        timer.removeCallbacks(releaseEncoder);
+        releaseEncoder.run();
         port.close();
 
     }

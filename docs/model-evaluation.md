@@ -4,6 +4,40 @@ Album Atlas uses example photos to rank personal albums. The first question is w
 
 ## Android filing and preview
 
+### Android 1.8
+
+With full photo access, two or more destinations and at least three photos per destination, the app uses two quantized offline vision encoders. The old MobileNet gate below still applies to smaller or partially visible scopes. An encoder failure stops the page before any write. The preview and filing queue use the same decision. The app only preselects strong matches. Explicitly selecting a group of similar suggestions is a manual edit and is excluded from every automatic count below.
+
+| Matched test conditions | Version | Queries | Automatically filed | Correct | Wrong album | No destination but filed | Review | Precision | Coverage |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Android 15 emulator, actual copies | 1.7 | 768 | 154 | 146 | 0 | 8 | 614 | 94.8% | 20.1% |
+| Android 15 emulator, actual copies | 1.8 | 768 | 241 | 233 | 3 | 5 | 527 | 96.7% | 31.4% |
+| Desktop, original JPEGs | 1.7 | 768 | 148 | 140 | 1 | 7 | 620 | 94.6% | 19.3% |
+| Desktop, original JPEGs | 1.8 | 768 | 234 | 228 | 2 | 4 | 534 | 97.4% | 30.5% |
+| Additional disjoint JPEGs | 1.7 | 288 | 50 | 46 | 0 | 4 | 238 | 92.0% | 17.4% |
+| Additional disjoint JPEGs | 1.8 | 288 | 85 | 81 | 0 | 4 | 203 | 95.3% | 29.5% |
+
+Precision is correct / filed. Coverage is filed / queries. The Android comparison saved 87 manual decisions at the same total error count, but introduced three wrong destinations among known photos. Of 527 deferred in 1.8, 251 have no correct album in the trial and 276 have a destination. A conservative system should leave all 256 unseen images alone. Results on these outdoor scenes cannot guarantee accuracy for people, events, screenshots or arbitrary personal albums. One of six additional trials had lower coverage. The four primary trials have been used for comparisons before, so the six additional trials use fresh images.
+
+**On-device protocol.** On an isolated Android 15 x86_64 AVD in airplane mode, import the same 64 references and 768 queries from trials 1–4, giving files anonymous names. For each trial enable exactly four folders of four examples and one source of 192 queries. Ignore every other directory. Scan again, keep originals and process all pages, with no manual choices. Check each actual destination by the SHA-256 of its source. Undo each written batch, verify all original names and bytes, and requeue the deferred photos before comparing builds. The four 1.7 filed/error counts were 51/3, 32/1, 36/4 and 35/0. In 1.8 they were 63/6, 51/1, 69/1 and 58/0. The emulator feeds MediaStore thumbnails into the app. The desktop reference uses decoded JPEGs. Different resampling and inference runtimes can change borderline decisions.
+
+**Decision.** The two DINOv2 views are the mean patch vector and the class token. For ranking, combine their cosine similarities with weights 0.75 and 0.25. An album's score weights the top two similarities equally for 75% and its normalized centroid for 25%. For the winning album compute separate support, runner-up leads, album cohesion and background scores for the two views and CLIP. The [decision function](../src/dual.js) uses rounded linear coefficients calibrated on the 400-image development pool with resampled references and rotated album roles. The calibration and exploratory halves both contributed to development. The score is not a probability. Require positive leads from both patch and CLIP views, two supporting examples, no near-duplicate references in the winning album and no near-copy in another album. The threshold is 0.88, rising to 0.92 with fewer than four albums or fewer than four samples per album. No image in the queue becomes a new reference during the run.
+
+**Desktop reproduction.** Create the base manifest and phone manifests through trial 4 using the commands below. Install NumPy, Pillow and ONNX Runtime (tested with 2.3.4, 12.1.1 and 1.24.4). Use a new directory for descriptors and keep them outside the repository.
+
+```sh
+python scripts/prepare-android-model.py
+python scripts/prepare-scene-blind.py ../atlas-scene-data ../blind
+python scripts/prepare-scene-blind.py ../atlas-scene-data ../blind --verify
+python scripts/extract-phone-descriptors.py ../atlas-scene-data/phone-1.json ../features-1.json
+node scripts/evaluate-phone-dual.mjs ../features-1.json test
+node scripts/evaluate-scenes.mjs ../atlas-scene-data test --phone-1
+```
+
+Repeat with phone-2 through phone-4. For the extra 288 queries run the same commands with directory `../blind` and names phone-5 through phone-8, swap-1 and swap-2. The final two swap the known and unseen classes. Each extra trial uses 16 references, 32 known queries and 16 unseen queries. SHA-256 verification found no exact image reuse among these 384 files or with the previous 1,432. The development and additional trials share scene categories and the same original dataset.
+
+### MobileNet baseline for Android 1.6 and 1.7
+
 The Android app writes to a real library, with up to **four** examples per album. The original browser experiment below used eight examples and fewer unknown classes. For Android 1.6 we added a separate stress test with streets and tall buildings. Both can look quite like the inner-city album. In this test they count as unknown, even when a person might reasonably group them with the city.
 
 Phone filing requires the existing classifier to accept the album, an individual example with cosine similarity at least 0.65 and a lead of at least 0.12 over the runner-up. Preview preselects only these matches. A weaker match (existing classifier accepts, closest example at least 0.58, margin at least 0.10) gets a selectable suggestion. It never files automatically. Neither number is a probability. The single-album minimum score is still 0.78.
@@ -20,7 +54,7 @@ We compared the two thresholds on a separate development set of 16 reference ima
 
 The nearest suggestion was correct for 499 of 512 known queries. Of the 148 automatic assignments, 140 were correct (94.6%). Automatic coverage fell from 58.6% to 19.3%. One forest photo went to mountain, and seven of the 256 unknown photos were filed. This is a deliberate trade-off for a phone library. The preview lets users decide whether to file the other photos. These measurements used the bundled model in Chrome, on the original JPEGs. Android thumbnails can differ. The results do not estimate accuracy on private albums, faces, screenshots, events or arbitrary themes.
 
-To reproduce, use the prerequisites and data directory below. Run the first two commands for the development set. For the four trials, run the last two commands with the same number in both places, from 1 through 4. In each output, `baseline` is the original classifier, `candidate` includes both strong and optional similar suggestions, and `auto` is the Android filing decision.
+To reproduce, use the prerequisites and data directory below. Run the first two commands for the development set. For the four trials, run the last two commands with the same number in both places, from 1 through 4. In each output, `baseline` is the original classifier, `candidate` includes both strong and optional similar suggestions, and `auto` is the MobileNet filing decision.
 
 ```sh
 python scripts/prepare-scene-eval.py ../atlas-scene-data --phone

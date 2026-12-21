@@ -1,4 +1,5 @@
 .gradle/
+/model/
 **/build/
 local.properties
 *.jks

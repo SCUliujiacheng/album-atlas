@@ -1,4 +1,5 @@
 import { classify } from './ml.js';
+import { prepareDual } from './dual.js';
 
 export function scopeCounts(albums, roles) {
   let pending = 0, review = 0, targets = 0;
@@ -31,25 +32,29 @@ export function filingTarget(match, suggestOnly = false) {
 
 export async function matchLibrary(plan, read, progress, cache = new Map()) {
   const training = new Map(), results = [];
+  const readPhoto = item => read(item, !!plan.dual);
   let done = 0;
   const total = plan.refs.length + plan.loose.length;
   for (const item of plan.refs) {
     progress(++done, total);
-    if (!cache.has(item.id)) cache.set(item.id, await read(item));
+    if (!cache.has(item.id)) cache.set(item.id, await readPhoto(item));
     if (!training.has(item.path)) training.set(item.path, { id: item.path, vectors: [], thumbs: [] });
     const { vector, thumb } = cache.get(item.id);
     training.get(item.path).vectors.push(vector);
     training.get(item.path).thumbs.push(thumb);
   }
+  const albums = [...training.values()];
+  const dual = plan.dual && prepareDual(albums.map(a => ({ id: a.id, samples: a.vectors })));
   for (const item of plan.loose) {
     progress(++done, total);
-    const decoded = await readLoose(item, read);
+    const decoded = await readLoose(item, readPhoto);
     if (!decoded) { results.push({ ...item, unreadable: true, target: null }); continue; }
-    const result = classify(decoded.vector, [...training.values()]);
-    const target = filingTarget(result);
+    const result = dual ? dual(decoded.vector) : classify(decoded.vector, albums);
+    const target = dual ? result.auto : filingTarget(result);
+    const candidate = dual ? result.candidate : filingTarget(result, true);
     const closeCall = !!result.runnerUpId && result.margin < 0.12;
     results.push({ ...item, thumb: decoded.thumb, target, suggestion: result.suggestionId,
-      strength: target ? 'strong' : filingTarget(result, true) ? 'similar' : 'weak',
+      strength: target ? 'strong' : candidate ? 'similar' : 'weak',
       alternative: closeCall ? result.runnerUpId : null,
       example: training.get(result.suggestionId)?.thumbs[result.sampleIndex] });
   }

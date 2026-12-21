@@ -10,11 +10,14 @@ android {
         applicationId 'io.github.sculiujiacheng.albumatlas'
         minSdk 30
         targetSdk 36
-        versionCode 4
-        versionName '1.7.0'
+        versionCode 5
+        versionName '1.8.0'
     }
     buildTypes {
         debug { applicationIdSuffix '.debug' }
+    }
+    androidResources {
+        noCompress += ['onnx']
     }
 }
 
@@ -29,8 +32,35 @@ def bundleWeb = tasks.register('bundleWeb', Sync) {
 android.sourceSets.main {
     assets.srcDir layout.buildDirectory.dir('generated/web/assets').get().asFile
 }
-tasks.named('preBuild') { dependsOn bundleWeb }
+def modelFiles = [
+    'vision_model_quantized.onnx': '583fd1110a514667812fee7d684952aaf82a99b959760c8d7dca7e0ab9839299',
+    'dinov2-small.onnx': '3afdc8bc63b50558d6e5770f5b799bb82455c2311183a2de43803f343a29d917'
+]
+def verifyModels = tasks.register('verifyOfflineModels') {
+    doLast {
+        modelFiles.each { name, sha ->
+            def source = rootProject.file("model/$name")
+            def hash = java.security.MessageDigest.getInstance('SHA-256')
+            if (source.isFile()) source.withInputStream { input ->
+                byte[] buf = new byte[65536]
+                int size
+                while ((size = input.read(buf)) != -1) hash.update(buf, 0, size)
+            }
+            if (hash.digest().encodeHex().toString() != sha) {
+                throw new GradleException("Missing or invalid $name. Run python scripts/prepare-android-model.py from the repository root.")
+            }
+        }
+    }
+}
+def bundleModels = tasks.register('bundleModels', Sync) {
+    dependsOn verifyModels
+    from(rootProject.file('model')) { include modelFiles.keySet().toList() }
+    into layout.buildDirectory.dir('generated/models')
+}
+android.sourceSets.main.assets.srcDir layout.buildDirectory.dir('generated/models').get().asFile
+tasks.named('preBuild') { dependsOn bundleWeb, bundleModels }
 
 dependencies {
+    implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.24.3'
     testImplementation 'junit:junit:4.13.2'
 }
