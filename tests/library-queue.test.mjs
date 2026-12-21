@@ -156,6 +156,12 @@ test('unreadable reference stops classification, weak or unreadable sources rema
 
 test('pending and deferred counts respect the selected scope and have disjoint totals',()=>{
   const albums=[{path:'Camera',count:36,review:10},{path:'Download',count:22,review:7},{path:'Forest',count:5,writable:true}];
-  assert.deepEqual(scopeCounts(albums,{Camera:'source',Download:'ignore',Forest:'target'}),{pending:26,review:10,targets:1});
-  assert.deepEqual(scopeCounts(albums,{Camera:'source',Download:'source',Forest:'target'}),{pending:41,review:17,targets:1});
+  assert.deepEqual(scopeCounts(albums,{Camera:'source',Download:'ignore',Forest:'target'}),{pending:26,review:10,kept:0,targets:1});
+  assert.deepEqual(scopeCounts(albums,{Camera:'source',Download:'source',Forest:'target'}),{pending:41,review:17,kept:0,targets:1});
+});
+
+test('reviewed photos count separately and only in selected sources', () => {
+  const albums=[{path:'A',count:9,review:2,kept:4},{path:'B',count:7,kept:7,writable:true}];
+  assert.deepEqual(scopeCounts(albums,{A:'source',B:'target'}),{pending:3,review:2,kept:4,targets:1});
+  assert.deepEqual(scopeCounts(albums,{A:'ignore',B:'source'}),{pending:0,review:0,kept:7,targets:0});
 });

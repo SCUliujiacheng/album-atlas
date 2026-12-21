@@ -2,14 +2,15 @@ import { classify } from './ml.js';
 import { prepareDual } from './dual.js';
 
 export function scopeCounts(albums, roles) {
-  let pending = 0, review = 0, targets = 0;
+  let pending = 0, review = 0, kept = 0, targets = 0;
   for (const album of albums) {
     if (roles[album.path] === 'target' && album.writable) targets++;
     if (roles[album.path] !== 'source') continue;
     review += album.review || 0;
-    pending += album.count - (album.review || 0);
+    kept += album.kept || 0;
+    pending += album.count - (album.review || 0) - (album.kept || 0);
   }
-  return { pending, review, targets };
+  return { pending, review, kept, targets };
 }
 
 // Decode errors are per-photo. A failing model, stale library, missing permission

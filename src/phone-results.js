@@ -1,5 +1,65 @@
 import { icon } from './phone-icons.js';
 
+// This selection is separate from filing. Nothing is preselected and closing
+// the dialog discards its state. Only visible, readable review rows qualify.
+export function chooseKept({ rows, t, el, save }) {
+  const dialog = el('dialog', '', 'keep-review');
+  const title = t('已核对，留在原位', 'Keep in place');
+  dialog.setAttribute('aria-label', title);
+  const header = el('div', '', 'keep-toolbar');
+  const close = el('button', t('取消', 'Cancel'), 'small-action');
+  close.onclick = () => dialog.close();
+  header.append(el('h3', title), close);
+  const grid = el('div', '', 'keep-grid');
+  const all = el('button', '', 'small-action');
+  all.id = 'keep-all';
+  const submit = el('button', '', 'button primary');
+  submit.id = 'confirm-keep';
+  const selected = new Set();
+  function update() {
+    const n = selected.size;
+    submit.disabled = !n;
+    submit.textContent = t('确认留在原位 · ' + n + ' 张', 'Keep in place · ' + n);
+    all.textContent = n === rows.length ? t('取消全选', 'Deselect all') : t('本页全选', 'Select page');
+    for (const [i, tile] of [...grid.children].entries()) {
+      tile.setAttribute('aria-pressed', String(selected.has(rows[i].id)));
+    }
+  }
+  for (const row of rows) {
+    const tile = el('button');
+    const name = (row.path || '') + row.name;
+    tile.setAttribute('aria-label', name);
+    tile.title = name;
+    const img = el('img');
+    img.src = row.thumb;
+    img.alt = '';
+    tile.append(img);
+    tile.onclick = () => {
+      if (!selected.delete(row.id)) selected.add(row.id);
+      update();
+    };
+    grid.append(tile);
+  }
+  all.onclick = () => {
+    if (selected.size === rows.length) selected.clear();
+    else for (const row of rows) selected.add(row.id);
+    update();
+  };
+  submit.onclick = () => {
+    if (!dialog.open || !selected.size) return;
+    dialog.close();
+    save([...selected]);
+  };
+  const footer = el('div', '', 'keep-toolbar');
+  footer.append(all, submit);
+  dialog.append(header, el('p', t('选中的照片将移出待确认。原文件不变，可在整理范围中重新加入。',
+    'Selected photos leave review. Files stay unchanged. Return them to review from the album screen.'), 'note'), grid, footer);
+  update();
+  dialog.onclose = () => dialog.remove();
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
 // Nothing outside the current panel owns preview thumbnails. Release the modal
 // when closed so a later scan cannot reopen images from the previous selection.
 export function renderPhotos({ panel, results, targets, albumLabel, t, el, busy, update }) {
@@ -119,7 +179,7 @@ export function renderPhotos({ panel, results, targets, albumLabel, t, el, busy,
       }
       const select = el('select');
       select.setAttribute('aria-label', t('指定相册 ', 'File manually ') + r.name);
-      select.add(new Option(t('留在原位', 'Unchanged'), ''));
+      select.add(new Option(t('暂不分配', 'Skip for now'), ''));
       const paths = new Set([r.suggestion, r.alternative, ...targets]);
       for (const path of paths) if (targets.includes(path)) select.add(new Option(albumLabel(path), path));
       select.value = r.choice || '';

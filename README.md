@@ -4,11 +4,11 @@
 
 [Android 测试版使用与构建说明](docs/android.md) · [照片与备份说明](docs/android-privacy.md)
 
-**Android 1.9** 在手机上用两个离线模型交叉核对散图。支持按相册成组核对建议、一键整理、整次撤回连续复制或只撤回其中一批。旧版留下的待确认照片可用「重新识别」再整理。可从本机备份和导出的 ZIP 找回原件。卸载前请导出备份。[实测与适用条件](docs/model-evaluation.md#android-filing-and-preview)
+**Android 1.9.1** 在手机上用两个离线模型交叉核对散图。支持按相册成组核对建议、一键整理、整次撤回连续复制或只撤回其中一批。没有合适去向的照片可标为「已核对，留在原位」，以后也能重新加入待确认。旧版待确认的照片可用「重新识别」再整理。卸载前请导出备份 ZIP，方便找回原件。[实测与适用条件](docs/model-evaluation.md#android-filing-and-preview)
 
 一键分配默认保留原图。也可「先看分配建议」，对照已有相册中的样片，改选相册或留在原位。预览不会写入。确认后先备份，再处理选中的照片。[四组样片实测](docs/model-evaluation.md#android-filing-and-preview)
 
-**Android 1.9** cross-checks album matches using two offline models. Review suggestions by album, undo an entire copy run or one batch, and recover originals from local copies and exported ZIPs. Keep the exported archive before uninstalling. Only the original installation can undo its own filing actions. [Setup, storage limits and recovery](docs/android.md)
+**Android 1.9.1** cross-checks album matches using two offline models. Review suggestions by album, keep photos without a matching album in place, or return them to review later. Undo an entire copy run or one batch. Export backups before uninstalling to recover originals later. Only the original installation can undo its own filing actions. [Setup, storage limits and recovery](docs/android.md)
 
 [**打开相册罗盘**](https://sculiujiacheng.github.io/album-atlas/) · [English guide](#english-guide) · [模型实测](docs/model-evaluation.md) · [报告问题](https://github.com/SCUliujiacheng/album-atlas/issues)
 

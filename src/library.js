@@ -1,6 +1,6 @@
 import { extractEmbedding } from './embedding.js';
 import { icon } from './phone-icons.js';
-import { renderPhotos } from './phone-results.js';
+import { chooseKept, renderPhotos } from './phone-results.js';
 import { chosenIndices, recoveryPlan, renderRecovery } from './recovery.js';
 import { fileQueue, reviewPage, scopeCounts } from './library-queue.js';
 export { matchLibrary } from './library-queue.js';
@@ -276,7 +276,7 @@ export function mountLibrary(t) {
   function renderScope() {
     if (!scan || processing) return;
     const albums = scan.albums;
-    const {pending: sources, review, targets} = scopeCounts(albums, roles);
+    const {pending: sources, review, kept, targets} = scopeCounts(albums, roles);
     const details = el('details');
     const summary = el('summary');
     details.append(summary);
@@ -339,8 +339,9 @@ export function mountLibrary(t) {
     }
     panel.append(el('h2', t('本次整理', 'This batch')));
     if (scan.partial) panel.append(button('change-access', t('仅显示已授权照片 · 重新选择', 'Limited access · Change selection'), () => loadScope(true)));
-    const scope = el('p', (review ? t(sources + ' 张待整理', sources + ' pending') : t(sources + ' 张散图', sources + ' loose photos')) +
-      t(' · ' + targets + ' 个目标相册', ' · ' + targets + ' destinations'), 'scope-count');
+    const scope = el('p', (review || kept ? t(sources + ' 张待整理', sources + ' pending')
+      : t(sources + ' 张散图', sources + (sources === 1 ? ' loose photo' : ' loose photos'))) +
+      t(' · ' + targets + ' 个目标相册', ' · ' + targets + (targets === 1 ? ' destination' : ' destinations')), 'scope-count');
     const sourcesText = albums.filter(a => roles[a.path] === 'source').map(a => albumLabel(a.path)).join(t('、', ', '));
     const names = el('span');
     names.append(el('strong', t('散图来源', 'Photo sources')), el('small', sourcesText || '—'));
@@ -364,7 +365,19 @@ export function mountLibrary(t) {
       panel.append(el('p', t('双模型核对照片细节和整体内容，意见不一致时留给你确认。',
         'Two offline models compare detail and content. Disagreements stay in review.'), 'note'));
     }
-    if (scan.hasFiledPhotos && !sources && !review) {
+    if (kept) {
+      const keptBar = el('div', '', 'keep-toolbar kept-summary');
+      keptBar.append(el('strong', t('已留原位 · ' + kept + ' 张', 'Kept in place · ' + kept)),
+        button('reopen-kept', t('重新加入待确认', 'Return to review'), async () => {
+          if (!confirm(t('将所选来源中已留原位的 ' + kept + ' 张照片全部放回待确认？原文件不变。',
+            'Return all ' + kept + ' kept photos in these sources to review? Files will stay unchanged.'))) return;
+          const { reopened } = await request('reopenKept', { roles });
+          await loadScope();
+          status.textContent = t('已重新加入待确认 ' + reopened + ' 张。', 'Returned to review · ' + reopened);
+        }));
+      panel.append(keptBar);
+    }
+    if ((scan.hasFiledPhotos || kept) && !sources && !review) {
       panel.append(el('p', t('当前范围没有待整理的照片。已分配的照片不会重复入队。可查看之前的分配记录，或展开上方选项更改来源。',
         'Nothing left in this selection. Filed photos stay out of the queue. Check your backups or change the source folders.'), 'note'),
         button('completed-backups', t('查看备份与撤回', 'Backups & undo'), history));
@@ -376,7 +389,7 @@ export function mountLibrary(t) {
     }
     if (review) {
       const reviewBar = el('div', '', 'review-bar');
-      const check = button('review-photos', t('待确认 · ' + review + ' 张', 'Review ' + review + ' photos'), openReview);
+      const check = button('review-photos', t('待确认 · ' + review + ' 张', 'Review ' + review + (review === 1 ? ' photo' : ' photos')), openReview);
       check.disabled ||= !targets || targets > 24;
       const suggest = button('suggest-review', t('查看建议', 'Suggestions'), () => {
         reviewing = true;
@@ -689,6 +702,21 @@ export function mountLibrary(t) {
         if (i >= 0) panel.querySelectorAll('.photo-row select')[i]?.focus({preventScroll:true});
         window.scrollTo(0, y);
       };
+      if (reviewing) {
+        const rows = results.filter(r => r.thumb && !r.unreadable && !r.applied && !r.conflict && !r.target);
+        if (rows.length && !picked.length) {
+          const keep = el('button', t('已核对，留在原位', 'Keep in place'), 'small-action');
+          keep.id = 'keep-reviewed';
+          keep.disabled = busy;
+          keep.onclick = () => chooseKept({ rows, t, el, save: ids => run(async () => {
+            const { kept } = await request('keepReviewed', { ids });
+            await loadScope();
+            status.textContent = t('已留原位 ' + kept + ' 张。照片未改动。', 'Kept in place · ' + kept + '. Files unchanged.');
+          }) });
+          panel.append(keep, el('p', t('没有合适的相册？选好后移出待确认，随时可重新加入。',
+            'No matching album? Pick photos to take out of review. You can bring them back.'), 'note'));
+        }
+      }
       renderPhotos({ panel, results, targets: targetsForReview, albumLabel, t, el, busy, update });
       const actions = el('div', '', 'actions');
       const leave = task => () => { if (canLeave()) return task(); };
@@ -732,6 +760,8 @@ export function mountLibrary(t) {
     }
   }
   return { render, busy: () => busy, back() {
+    const keepDialog = document.querySelector('.keep-review[open]');
+    if (keepDialog) { keepDialog.close(); return true; }
     if (!view || window.scrollY > 16) return false;
     if (view === 'recovery') { run(history); return true; }
     home();

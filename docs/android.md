@@ -1,4 +1,4 @@
-# 相册罗盘 · photos helper Android 1.9.0 测试版
+# 相册罗盘 · photos helper Android 1.9.1 测试版
 
 适用于 Android 11 及以上。安装包内置工作台、示例和三套模型，首次使用即可离线运行。扫描系统媒体库的功能仅在 Android 应用中启用。网页版仍通过文件选择和 ZIP 导出整理副本。
 
@@ -25,11 +25,19 @@
 
 选择「待确认」可手动指定去向，无法解码的散图只标记，不会写入相册。选择「重新识别」会把当前来源中待确认的照片放回待整理列表，不会移动文件。进程重启后，重新扫描会跳过已分配且仍能匹配记录的照片。照片的文件名、路径或元数据变化后可能被重新识别。扫描通过系统媒体库完成，不枚举云端和当前未授权的内容。
 
+### 核对后留在原相册
+
+没有合适的相册时，点「待确认」→「已核对，留在原位」。可逐张勾选，或全选本页后取消个别照片。已选好分配去向时，先完成分配或清空选择。无法读取的图片不会出现在勾选列表里。「暂不分配」只跳过本次操作。
+
+确认留在原位只会保存本机标记，不复制、移动或备份照片。下次整理时这些照片单独计数，不再参与自动分配，也不会被「重新识别」加入队列。想改主意时，先在「散图来源」核对范围，再点「重新加入待确认」。这会将所选来源中仍可访问的已留原位照片一起放回待确认。照片被修改后可能需要重新核对。
+
 ## 备份边界
 
 仅备份本次将要处理的照片。每批最多 30 张，合计至多 2 GiB。分配前写入应用私有目录，逐张核对文件摘要，记录来源、去向和操作状态。系统提供的照片可能已经移除 GPS 信息，校验范围是应用读到的字节。崩溃或权限改变后请先查看批次，部分照片可能已完成。[照片与备份说明](android-privacy.md)
 
-**整次撤回连续整理**。在「保留原图」下选择「连续整理全部」，产生两批以上的备份后，在「备份」页清空搜索，点该次记录的「撤回整次整理」。确认批数和剩余张数后保持应用打开。只有原位置仍有相同原图、目标副本未改动且可核实的项目才会撤回。备份会保留。若原图改名或被移走，先核对记录，恢复原文件和路径后可重试。也可在应用重启后继续。手动分配、移动和旧版记录仍逐批操作。\n\n**想取消分配**，在「备份」中按文件名、相册路径或批次编号搜索，点「照片去向」核对，再选「撤回本次分配」。若目标照片已在图库中删除，可以在撤回后选「核对缺失的目标照片」。仅在拥有完整读取权限、找不到目标且原位置存在内容相同的照片时才会解除该条记录。核对本身不删除照片。
+**整次撤回连续整理**。在「保留原图」下选择「连续整理全部」，产生两批以上的备份后，在「备份」页清空搜索，点该次记录的「撤回整次整理」。确认批数和剩余张数后保持应用打开。只有原位置仍有相同原图、目标副本未改动且可核实的项目才会撤回。备份会保留。若原图改名或被移走，先核对记录，恢复原文件和路径后可重试。也可在应用重启后继续。手动分配、移动和旧版记录仍逐批操作。
+
+**想取消分配**，在「备份」中按文件名、相册路径或批次编号搜索，点「照片去向」核对，再选「撤回本次分配」。若目标照片已在图库中删除，可以在撤回后选「核对缺失的目标照片」。仅在拥有完整读取权限、找不到目标且原位置存在内容相同的照片时才会解除该条记录。核对本身不删除照片。
 
 **想补回丢失的照片**，可按以下步骤操作。
 
@@ -43,13 +51,17 @@
 
 ## Daily use and recovery
 
+In Review, choose Keep in place for photos that belong in their current folder. Finish or clear any filing choices first. Select individual photos or the readable photos on this page and confirm. Skip for now leaves a photo in review. Keeping it in place records a local decision without changing or backing up the file. Kept photos are counted separately and skipped during automatic filing and Requeue. Select the source folders and choose Return to review to bring back all accessible kept photos in those folders.
+
 Full library access, at least two destination albums and at least three photos in each enable offline DINOv2 and CLIP comparison. Smaller or partially visible libraries retain MobileNet. Requeue older deferrals to run them again. Review by album lets you mark similar suggestions together before confirming. The percentage on completion measures the share actually filed, not accuracy.
 
 Preview suggestions processes just one page, even when continuous filing was selected. Inspect a thumbnail to compare it with the closest existing example. Use the plus button for a similar image, choose another album or clear the selection. Only the confirmation button backs up and files selected photos. Unselected photos retain their previous state. Choices are temporary and local to this page. Suggestions is also available beside Review. Direct manual review works without the model.
 
 Select camera, screenshots and downloads or adjust sources by folder. Choose up to 24 destination albums. Each needs readable example photos. Keep originals is the default. Enable processing all photos for longer copy runs. Keep the app in the foreground. Each group of up to 30 has its own backup. Stop waits for any active write. Move mode requires Android permission per batch and copies photos outside DCIM and Pictures.
 
-To reverse a continuous copy run spanning multiple backups, clear the search in Backups & undo, select Undo entire run and check the batch and photo counts. The app only removes verified unchanged copies with an intact original in its original location. Backups remain. Restarting the app preserves progress. Check protected files before retrying. Manual choices, moves and older records remain separate.\n\nReview uncertain or unreadable photos later, even after restarting. Requeue returns them to the unfiled list. Search by name, path or batch ID. Check Show files before Undo batch. Edited or inaccessible items stay protected. Check missing files can release intact sources whose destinations were deleted. Free space requires enough temporary room to verify the exported ZIP before removing private copies.
+To reverse a continuous copy run spanning multiple backups, clear the search in Backups & undo, select Undo entire run and check the batch and photo counts. The app only removes verified unchanged copies with an intact original in its original location. Backups remain. Restarting the app preserves progress. Check protected files before retrying. Manual choices, moves and older records remain separate.
+
+Review uncertain or unreadable photos later, even after restarting. Requeue returns them to the unfiled list. Search by name, path or batch ID. Check Show files before Undo batch. Edited or inaccessible items stay protected. Check missing files can release intact sources whose destinations were deleted. Free space requires enough temporary room to verify the exported ZIP before removing private copies.
 
 Restore originals opens a local backup. After reinstalling, use Restore from backup ZIP and select a trusted archive in Downloads/PhotosHelper. Allow full photo access. Only missing originals are preselected. Conflicts can be saved in a separate album. Recovery adds files without undoing earlier changes or recreating records. Uninstalling removes private backups and undo records. Each archive contains unencrypted photo data and original paths. Keep a separate copy. Android may redact GPS information. Allow space for a temporary archive plus the selected files. The limit is 30 photos totaling 2 GiB per batch. Keep incompatible archives for manual extraction.
 

@@ -45,7 +45,10 @@ try {
     port1.onmessage = ({data}) => {
       const request = JSON.parse(data);
       window.actions.push(request);
+      if (request.action === 'keepReviewed') Object.assign(albums[1], { review:1, kept:1 });
+      if (request.action === 'reopenKept') Object.assign(albums[1], { review:2, kept:0 });
       const reply = {
+        keepReviewed:{kept:1}, reopenKept:{reopened:1},
         authorize:{albums}, scan:{albums,hasFiledPhotos:true}, covers:{covers:photos},
         importBackup:window.badBackup ? {error:'badBackup'} : recovery,
         recoverLocal:recovery,
@@ -128,11 +131,34 @@ try {
   }, photos);
   assert.deepEqual(grouped, {groups:1, images:3, comparison:2, picked:true, cleared:['Forest','',''],
     reselected:['Forest','Coast','Coast'], preserved:true});
+  // A full page must scroll inside the dialog. Shrinking the tracks can hide
+  // the bottom half of every tile behind the next row on a short screen.
+  await page.evaluate(async photos => {
+    const { chooseKept } = await import('/src/phone-results.js');
+    const el = (tag, text = '', cls = '') => Object.assign(document.createElement(tag), {textContent:text, className:cls});
+    const rows = Array.from({length:30}, (_,i) => ({id:String(i),name:i+'.jpg',thumb:'data:image/jpeg;base64,'+photos[i%2]}));
+    chooseKept({ rows, el, t:cn=>cn, save:ids=>{ window.keptIds=ids; } });
+  }, photos);
+  await page.locator('#keep-all').click();
+  for (const [width,height] of [[320,620],[360,780],[780,360]]) {
+    await page.setViewportSize({width,height});
+    const fits = await page.locator('.keep-grid').evaluate(grid => {
+      const tiles = Array.from(grid.children,t=>t.getBoundingClientRect());
+      return grid.scrollHeight > grid.clientHeight && grid.scrollWidth <= grid.clientWidth + 1 &&
+        tiles.every((t,i)=>t.height >= 65 && (i<3 || tiles[i-3].bottom<=t.top));
+    });
+    assert.ok(fits,'Review grid overlapped at '+width);
+  }
+  await page.locator('.keep-grid button').last().click();
+  await page.locator('#confirm-keep').click();
+  assert.deepEqual(await page.evaluate(()=>window.keptIds),Array.from({length:29},(_,i)=>String(i)));
+  await page.setViewportSize({width:360,height:780});
   assert.deepEqual(await writes(),[]);
   assert.equal(await page.locator('.photo-row select').count(),2);
   assert.equal(await page.locator('.photo-row select').first().inputValue(),'Pictures/Coast/');
   assert.equal(await page.locator('.photo-row select').last().inputValue(),'Pictures/Forest/');
   await check('phone-preview');
+  assert.equal(await page.locator('#keep-reviewed').count(),0);
   await page.locator('.inspect').first().click();
   assert.equal(await page.locator('.inspect-photo img').count(),2);
   assert.match(await page.locator('.inspect-photo').innerText(),/最相似的样片 · Coast/);
@@ -246,11 +272,42 @@ try {
   await page.locator('#file-picked:enabled').waitFor();
   assert.match(await page.locator('#library').innerText(),/Others stay in review/);
   assert.equal((await writes()).length,1);
+  assert.equal(await page.locator('#keep-reviewed').count(),0);
+  await page.locator('#clear-picks').click();
+  await page.locator('#keep-reviewed').click();
+  await page.locator('#keep-all').click();
+  await page.keyboard.press('Escape');
+  await page.locator('.keep-review').waitFor({state:'detached'});
+  assert.equal(await page.evaluate(()=>window.actions.some(a=>a.action==='keepReviewed')),false);
   await page.locator('#rescan').click();
+  await page.locator('#review-photos').click();
+  await page.locator('#keep-reviewed').click();
+  assert.equal(await page.locator('.keep-grid button').count(),1);
+  assert.ok(await page.locator('#confirm-keep').isDisabled());
+  await page.locator('#keep-all').click();
+  assert.equal(await page.locator('.keep-grid button').getAttribute('aria-pressed'),'true');
+  await page.locator('.keep-grid button').click();
+  assert.ok(await page.locator('#confirm-keep').isDisabled());
+  await page.locator('.keep-grid button').click();
+  await check('phone-keep');
+  await page.locator('#confirm-keep').click();
+  await page.locator('#reopen-kept:enabled').waitFor();
+  assert.deepEqual(await page.evaluate(()=>window.actions.filter(a=>a.action==='keepReviewed')),[{action:'keepReviewed',ids:['1']}]);
+  assert.match(await page.locator('#review-photos').innerText(),/Review 1/);
+  await check('phone-kept');
+  page.once('dialog',d=>d.dismiss());
+  await page.locator('#reopen-kept').click();
+  assert.equal(await page.evaluate(()=>window.actions.some(a=>a.action==='reopenKept')),false);
+  page.once('dialog',d=>d.accept());
+  await page.locator('#reopen-kept').click();
+  await page.locator('#reopen-kept').waitFor({state:'detached'});
+  assert.match(await page.locator('#review-photos').innerText(),/Review 2/);
+  assert.equal((await writes()).length,1);
   await page.locator('#review-photos').click();
   await page.getByText('Unreadable', {exact:true}).waitFor();
   assert.equal(await page.locator('.album-row select').count(),1);
   await page.locator('.album-row select').selectOption('Pictures/Trip-74/');
+  assert.equal(await page.locator('#keep-reviewed').count(),0);
   await page.locator('#file-picked').click();
   await page.getByText('Manually filed 1 photo.', {exact:true}).waitFor();
   assert.equal(await page.locator('.album-row select').count(),0);

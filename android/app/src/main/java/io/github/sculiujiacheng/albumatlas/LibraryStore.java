@@ -16,16 +16,19 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import static android.provider.MediaStore.MediaColumns.*;
+import static io.github.sculiujiacheng.albumatlas.ReviewQueue.State;
 
 /** One index per scan. The web page can only reference photos in the current plan. */
 final class LibraryStore {
     static final Uri IMAGES = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
     private static final String[] COLUMNS = {_ID, RELATIVE_PATH, DISPLAY_NAME, MIME_TYPE, SIZE, DATE_MODIFIED, GENERATION_MODIFIED};
-    private static final int LIMIT = 30;
+    private static final int LIMIT = ReviewQueue.PAGE_SIZE;
     private final ContentResolver resolver;
     final PhotoEncoder encoder;
     private boolean completeLibrary;
+    private boolean freshScan;
     private boolean useEncoder;
+    private boolean reviewing;
     private String runId;
     final BackupStore backups;
     private final ReviewStore review;
@@ -40,7 +43,7 @@ final class LibraryStore {
     static final class Photo {
         final long id, size, modified, generation;
         final String path, name, mime;
-        boolean deferred;
+        State state = State.PENDING;
         Photo(Cursor c) {
             id = c.getLong(0);
             path = c.getString(1);
@@ -77,13 +80,14 @@ final class LibraryStore {
     }
 
     JSONObject scan(boolean fullAccess) throws Exception {
+        freshScan = false;
         completeLibrary = fullAccess;
         albums.clear();
         resetPlan();
         Set<String> filed = new HashSet<>();
         Set<Long> created = new HashSet<>();
         backups.collect(filed, created);
-        Map<Long, String> deferred = review.deferred();
+        ReviewQueue decisions = review.load();
         boolean hasFiledPhotos = false;
         try (Cursor rows = resolver.query(IMAGES, COLUMNS, IS_PENDING + "=0 AND " + SIZE + ">0",
                 null, DATE_MODIFIED + " DESC, " + _ID + " DESC")) {
@@ -95,23 +99,28 @@ final class LibraryStore {
                     hasFiledPhotos = true;
                     continue;
                 }
-                p.deferred = p.stamp().equals(deferred.get(p.id));
-                if (p.deferred) deferred.remove(p.id);
+                p.state = decisions.match(p.id, p.stamp(), p.generation);
                 albums.computeIfAbsent(p.path, key -> new ArrayList<>()).add(p);
             }
         }
-        if (fullAccess) review.forget(deferred.keySet());
+        review.prune(decisions, fullAccess);
         JSONArray listing = new JSONArray();
         for (Map.Entry<String, List<Photo>> entry : albums.entrySet()) {
-            long count = entry.getValue().stream().filter(p -> p.deferred).count();
+            int waiting = 0, kept = 0;
+            for (Photo p : entry.getValue()) {
+                if (p.state == State.REVIEW) waiting++;
+                if (p.state == State.KEPT) kept++;
+            }
             listing.put(new JSONObject().put("path", entry.getKey()).put("count", entry.getValue().size())
-                    .put("review", count)
+                    .put("review", waiting).put("kept", kept)
                     .put("writable", writable(entry.getKey())));
         }
+        freshScan = true;
         return new JSONObject().put("albums", listing).put("hasFiledPhotos", hasFiledPhotos);
     }
 
     private void resetPlan() {
+        reviewing = false;
         runId = null;
         previews.clear();
         referencePhotos.clear();
@@ -136,6 +145,7 @@ final class LibraryStore {
     }
 
     JSONObject prepare(JSONObject roles, boolean deferred, boolean continuous) throws Exception {
+        if (!freshScan) throw new IOException("stale");
         resetPlan();
         runId = CopyRun.create(continuous, deferred);
         useEncoder = completeLibrary;
@@ -143,7 +153,7 @@ final class LibraryStore {
             String path = entry.getKey(), role = roles.optString(path);
             List<Photo> items = entry.getValue();
             if ("source".equals(role)) {
-                for (Photo item : items) if (item.deferred == deferred) queue.add(item);
+                for (Photo item : items) if (item.state.queued(deferred)) queue.add(item);
             } else if ("target".equals(role) && writable(path)) {
                 destinations.add(path);
                 if (destinations.size() > 24) throw new IOException("tooMany");
@@ -158,7 +168,9 @@ final class LibraryStore {
             }
         }
         useEncoder &= destinations.size() >= 2;
-        return next();
+        JSONObject first = next();
+        reviewing = deferred;
+        return first;
     }
 
     // Keep a stable snapshot. Sorting a new MediaStore query after a move can reorder
@@ -191,19 +203,78 @@ final class LibraryStore {
             if (!inputs.contains(id)) throw new IOException("scope");
             photos.add(previews.get(id));
         }
-        review.remember(photos);
+        review.change(photos, State.REVIEW);
         return new JSONObject().put("deferred", photos.size());
     }
 
-    JSONObject resetReview(JSONObject roles) throws Exception {
-        List<Long> ids = new ArrayList<>();
-        for (Map.Entry<String, List<Photo>> entry : albums.entrySet()) {
-            if (!"source".equals(roles.optString(entry.getKey()))) continue;
-            for (Photo p : entry.getValue()) if (p.deferred) ids.add(p.id);
+    // Re-read MediaStore before recording a decision. A selection can shrink
+    // while the page is open, including under Android's selected-photos grant.
+    private List<Photo> visibleUnchanged(List<Photo> candidates) throws IOException {
+        List<Photo> current = new ArrayList<>();
+        for (int start = 0; start < candidates.size(); start += 400) {
+            int end = Math.min(start + 400, candidates.size());
+            String[] ids = new String[end - start];
+            Map<Long, Photo> expected = new HashMap<>();
+            for (int i = start; i < end; i++) {
+                Photo p = candidates.get(i);
+                ids[i - start] = Long.toString(p.id);
+                expected.put(p.id, p);
+            }
+            String slots = String.join(",", Collections.nCopies(ids.length, "?"));
+            String select = IS_PENDING + "=0 AND " + SIZE + ">0 AND " + _ID + " IN (" + slots + ")";
+            try (Cursor rows = resolver.query(IMAGES, COLUMNS, select, ids, null)) {
+                if (rows == null) throw new IOException("query");
+                while (rows.moveToNext()) {
+                    Photo actual = new Photo(rows), before = expected.remove(actual.id);
+                    if (before != null && before.generation == actual.generation
+                            && before.mime.equals(actual.mime) && before.stamp().equals(actual.stamp())) {
+                        current.add(before);
+                    }
+                }
+            }
         }
-        review.forget(ids);
+        return current;
+    }
+
+    JSONObject keepReviewed(JSONArray requested) throws Exception {
+        if (requested == null || requested.length() > LIMIT) throw new IOException("scope");
+        List<Object> values = new ArrayList<>();
+        for (int i = 0; i < requested.length(); i++) values.add(requested.opt(i));
+        Set<String> ids = ReviewQueue.select(reviewing, values, inputs);
+        List<Photo> photos = new ArrayList<>();
+        for (String id : ids) {
+            Photo p = previews.get(id);
+            if (p == null || p.state != State.REVIEW) throw new IOException("stale");
+            photos.add(p);
+        }
+        if (visibleUnchanged(photos).size() != photos.size()) throw new IOException("stale");
+        review.change(photos, State.KEPT);
         resetPlan();
-        return new JSONObject().put("reset", ids.size());
+        return new JSONObject().put("kept", photos.size());
+    }
+
+    private List<Photo> sources(JSONObject roles, State state) throws IOException {
+        if (!freshScan) throw new IOException("stale");
+        List<Photo> photos = new ArrayList<>();
+        for (Map.Entry<String, List<Photo>> entry : albums.entrySet()) {
+            if (!"source".equals(roles.opt(entry.getKey()))) continue;
+            for (Photo p : entry.getValue()) if (p.state == state) photos.add(p);
+        }
+        return visibleUnchanged(photos);
+    }
+
+    JSONObject reopenKept(JSONObject roles) throws Exception {
+        List<Photo> photos = sources(roles, State.KEPT);
+        review.change(photos, State.REVIEW);
+        resetPlan();
+        return new JSONObject().put("reopened", photos.size());
+    }
+
+    JSONObject resetReview(JSONObject roles) throws Exception {
+        List<Photo> photos = sources(roles, State.REVIEW);
+        review.change(photos, State.PENDING);
+        resetPlan();
+        return new JSONObject().put("reset", photos.size());
     }
 
     boolean usesEncoder() { return useEncoder; }
@@ -283,6 +354,9 @@ final class LibraryStore {
 
     void applied(JSONObject summary) throws Exception {
         JSONArray ids = summary.getJSONArray("ids");
+        // The active page and its remaining queue are stable. A new plan
+        // must rescan so the newly filed originals cannot be queued again.
+        if (ids.length() > 0) freshScan = false;
         for (int i = 0; i < ids.length(); i++) inputs.remove(ids.getString(i));
     }
 }

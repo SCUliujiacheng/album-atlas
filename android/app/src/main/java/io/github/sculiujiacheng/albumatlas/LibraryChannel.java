@@ -123,11 +123,13 @@ final class LibraryChannel {
                         reply(store.scan(full).put("partial", !full)); return;
                     case "covers": reply(store.covers(request.getJSONArray("paths"))); return;
                     case "prepare":
-                        reply(store.prepare(request.getJSONObject("roles"), request.optBoolean("review"),
+                        reply(store.prepare(request.getJSONObject("roles"), Boolean.TRUE.equals(request.opt("review")),
                                 Boolean.TRUE.equals(request.opt("continuous"))));
                         return;
                     case "next": reply(store.next()); return;
                     case "defer": reply(store.defer(request.getJSONArray("ids"))); return;
+                    case "keepReviewed": reply(store.keepReviewed(request.optJSONArray("ids"))); return;
+                    case "reopenKept": reply(store.reopenKept(request.getJSONObject("roles"))); return;
                     case "resetReview": reply(store.resetReview(request.getJSONObject("roles"))); return;
                     case "thumb": reply(store.thumbnail(request.getString("id"), false)); return;
                     case "embed":

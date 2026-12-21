@@ -49,6 +49,21 @@
 .android .manual-actions { margin-bottom: 16px; }
 .android pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.6 var(--sans); }
 .android dialog { max-height: 86dvh; overflow: auto; }
+.android .keep-review { width: min(94vw, 560px); padding: 14px; border: none; border-radius: 20px; background: var(--paper); color: inherit; }
+.keep-review[open] { display: flex; flex-direction: column; gap: 10px; }
+.keep-review h3 { font-size: 17px; margin: 0; }
+.keep-review .note { font-size: 14px; margin: 0; line-height: 1.45; }
+.keep-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.keep-toolbar button { min-height: 44px; }
+.kept-summary { padding: 8px 12px; background: var(--mint); border-radius: 12px; margin: 12px 0; font-size: 14px; }
+.keep-grid { overflow: auto; display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); grid-auto-rows: max-content; gap: 5px; min-height: 92px; }
+.keep-grid button { position: relative; padding: 0; border: none; border-radius: 9px; background: var(--sheet); aspect-ratio: 1; overflow: hidden; }
+.keep-grid img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.keep-grid button::after { content: ''; position: absolute; top: 5px; right: 5px; border: 2px solid white; width: 22px; height: 22px; border-radius: 50%; background: #14282066; }
+.keep-grid button[aria-pressed=true]::after { content: '✓'; background: var(--red-dark); color: white; font-weight: bold; line-height: 22px; }
+.keep-grid button[aria-pressed=true] { outline: 3px solid var(--red-dark); outline-offset: -3px; }
+#confirm-keep { flex: 1; font-size: 14px; padding-inline: 8px; }
+#keep-reviewed { margin-top: 10px; }
 .android .section-head, #library { margin-top: 22px; }
 #library { overflow-wrap: anywhere; }
 #library h2, .android .section-head h2 { font-size: 30px; font-weight: 740; letter-spacing: -.03em; margin-bottom: 10px; }
